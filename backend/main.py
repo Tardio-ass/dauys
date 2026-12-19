@@ -1,0 +1,425 @@
+"""Dauys backend: private 1-person-1-vote polls on Zcash, with a recountable protocol.
+
+Run:  uvicorn backend.main:app --reload
+"""
+import asyncio
+import hmac
+import json
+import logging
+import re
+import sqlite3
+import threading
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .cipherpay import CipherPayClient, CipherPayError, SimulatedCipherPay, verify_webhook_signature
+from .codes import commitment, generate_codes, hash_code
+from .config import settings
+from .db import DB, now
+from .verifier import recount, verify_protocol
+
+log = logging.getLogger("dauys")
+POLL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{2,40}$")
+MAX_VOTERS = 1000
+FINAL_STATUSES = ("confirmed", "duplicate_rejected", "late_rejected")
+
+
+def invoice_label(poll_id: str, option: str) -> str:
+    """Text stored on the CipherPay invoice. Used later to check that the counted option was not altered."""
+    return f"Dauys {poll_id} - option: {option}"
+
+
+def make_payments():
+    if settings.simulation:
+        return SimulatedCipherPay()
+    return CipherPayClient(settings.cipherpay_api_key, settings.cipherpay_api_base, settings.cipherpay_checkout_base)
+
+
+db = DB(settings.db_path)
+payments = make_payments()
+
+
+# ---------------------------------------------------------------- per-code locking
+# Two layers stop one code from producing two counted votes:
+#   1. this in-process lock serialises everything done for one (poll, code);
+#   2. partial UNIQUE indexes in SQLite (see db.py) reject a second open or counted ballot
+#      even if requests race past the lock (e.g. several server processes).
+_locks_guard = threading.Lock()
+_code_locks: dict[tuple[str, str], threading.RLock] = {}
+
+
+def code_lock(poll_id: str, code_hash: str) -> threading.RLock:
+    with _locks_guard:
+        return _code_locks.setdefault((poll_id, code_hash), threading.RLock())
+
+
+# ---------------------------------------------------------------- vote state machine
+def apply_payment_status(invoice_id: str, status: str, txid: str | None) -> dict | None:
+    """Single place where a ballot becomes counted. Enforces one counted ballot per code."""
+    ballot = db.get_ballot(invoice_id)
+    if ballot is None:
+        return None
+    with code_lock(ballot["poll_id"], ballot["code_hash"]):
+        ballot = db.get_ballot(invoice_id)  # re-read under the lock
+        if ballot["status"] in FINAL_STATUSES:
+            return ballot  # final states never change
+
+        if status == "confirmed" and not txid:
+            # Never count a vote without an on-chain transaction id.
+            log.warning("invoice %s reported confirmed without txid; not counted yet", invoice_id)
+            status = "detected"
+
+        if status == "confirmed":
+            poll = db.get_poll(ballot["poll_id"])
+            already = [b for b in db.ballots_for_code(ballot["poll_id"], ballot["code_hash"])
+                       if b["status"] == "confirmed" and b["invoice_id"] != invoice_id]
+            if already:
+                new_status = "duplicate_rejected"
+            elif poll is None or poll["status"] != "open":
+                new_status = "late_rejected"
+            else:
+                new_status = "confirmed"
+            try:
+                db.update_ballot(invoice_id, status=new_status, txid=txid, confirmed_at=now())
+            except sqlite3.IntegrityError:
+                db.update_ballot(invoice_id, status="duplicate_rejected", txid=txid, confirmed_at=now())
+        elif status == "detected":
+            db.update_ballot(invoice_id, status="detected", txid=txid)
+        elif status == "expired":
+            db.update_ballot(invoice_id, status="expired")
+        return db.get_ballot(invoice_id)
+
+
+def refresh_ballot(invoice_id: str) -> dict | None:
+    try:
+        st = payments.get_status(invoice_id)
+    except CipherPayError as e:
+        log.warning("status check failed for %s: %s", invoice_id, e)
+        return db.get_ballot(invoice_id)
+    return apply_payment_status(invoice_id, st["status"], st.get("txid"))
+
+
+async def poller():
+    """Fallback to webhooks: works on a laptop with no public URL."""
+    while True:
+        await asyncio.sleep(settings.poll_interval_s)
+        for b in db.open_ballots():
+            await asyncio.to_thread(refresh_ballot, b["invoice_id"])
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    task = asyncio.create_task(poller())
+    yield
+    task.cancel()
+
+
+app = FastAPI(title="Dauys", lifespan=lifespan)
+
+
+# ---------------------------------------------------------------- helpers
+def require_admin(token: str | None) -> None:
+    if not settings.admin_token:
+        raise HTTPException(503, "ADMIN_TOKEN is not configured on the server")
+    if not token or not hmac.compare_digest(token, settings.admin_token):
+        raise HTTPException(401, "admin token required")
+
+
+def public_ballot(b: dict) -> dict:
+    # No plain codes exist anywhere on the server. Only the code hash, the choice and the payment reference.
+    return {"code_hash": b["code_hash"], "option": b["option"], "invoice_id": b["invoice_id"],
+            "txid": b["txid"], "status": b["status"], "confirmed_at": b["confirmed_at"]}
+
+
+def protocol(poll: dict) -> dict:
+    counted = db.ballots_for_poll(poll["id"], "confirmed")
+    code_hashes = db.code_hashes(poll["id"])
+    return {
+        "format": "dauys-protocol/v1",
+        "poll_id": poll["id"],
+        "title": {"ru": poll["title_ru"], "kz": poll["title_kz"], "en": poll["title_en"]},
+        "options": poll["options"],
+        "status": poll["status"],
+        "network": settings.network_label,
+        "mode": payments.mode,
+        "code_hashes": code_hashes,
+        "commitment": poll["commitment"],
+        "ballots": [public_ballot(b) for b in counted],
+        "tally": recount(counted, poll["options"]),
+        "generated_at": now(),
+    }
+
+
+def summary(poll: dict) -> dict:
+    counted = db.ballots_for_poll(poll["id"], "confirmed")
+    tally = recount(counted, poll["options"])
+    return {
+        "id": poll["id"], "title_ru": poll["title_ru"], "title_kz": poll["title_kz"], "title_en": poll["title_en"],
+        "options": poll["options"], "status": poll["status"], "commitment": poll["commitment"],
+        "voters": len(db.code_hashes(poll["id"])), "votes": len(counted), "tally": tally,
+    }
+
+
+# ---------------------------------------------------------------- API
+class PollIn(BaseModel):
+    id: str
+    title_ru: str = Field(min_length=1, max_length=200)
+    title_kz: str = Field(min_length=1, max_length=200)
+    title_en: str = Field(default="", max_length=200)
+    options: list[str] = Field(min_length=2, max_length=10)
+    voters: int = Field(ge=1, le=MAX_VOTERS)
+
+
+class VoteIn(BaseModel):
+    code: str = Field(min_length=4, max_length=40)
+    option: str
+
+
+@app.get("/api/config")
+def get_config():
+    return {"mode": payments.mode, "network": settings.network_label, "vote_price_eur": settings.vote_price_eur}
+
+
+@app.get("/api/polls")
+def list_polls():
+    return {"mode": payments.mode, "polls": [summary(p) for p in db.list_polls()]}
+
+
+@app.get("/api/polls/{poll_id}")
+def get_poll(poll_id: str):
+    poll = db.get_poll(poll_id)
+    if not poll:
+        raise HTTPException(404, "poll not found")
+    return summary(poll)
+
+
+@app.post("/api/polls")
+def create_poll(body: PollIn, x_admin_token: str | None = Header(default=None)):
+    require_admin(x_admin_token)
+    if not POLL_ID_RE.match(body.id):
+        raise HTTPException(400, "poll id: 2-40 chars, letters, digits, - or _")
+    options = [o.strip() for o in body.options if o.strip()]
+    if len(options) < 2 or len(set(options)) != len(options):
+        raise HTTPException(400, "need at least 2 distinct options")
+    if db.get_poll(body.id):
+        raise HTTPException(409, "poll id already exists")
+    codes, hashes = generate_codes(body.id, body.voters)
+    db.create_poll({"id": body.id, "title_ru": body.title_ru.strip(), "title_kz": body.title_kz.strip(),
+                    "title_en": (body.title_en or body.title_ru).strip(), "options": options,
+                    "commitment": commitment(hashes)}, hashes)
+    return {
+        "poll": summary(db.get_poll(body.id)),
+        "codes": codes,  # shown ONCE. The server keeps only hashes.
+        "warning": "Save and print these codes now. They are not stored and cannot be shown again.",
+    }
+
+
+@app.post("/api/polls/{poll_id}/close")
+def close_poll(poll_id: str, x_admin_token: str | None = Header(default=None)):
+    require_admin(x_admin_token)
+    if not db.get_poll(poll_id):
+        raise HTTPException(404, "poll not found")
+    db.set_poll_status(poll_id, "closed")
+    return summary(db.get_poll(poll_id))
+
+
+@app.post("/api/polls/{poll_id}/vote")
+def vote(poll_id: str, body: VoteIn):
+    poll = db.get_poll(poll_id)
+    if not poll:
+        raise HTTPException(404, "poll not found")
+    if poll["status"] != "open":
+        raise HTTPException(409, "poll is closed")
+    if body.option not in poll["options"]:
+        raise HTTPException(400, "unknown option")
+    code_hash = hash_code(poll_id, body.code)
+    if not db.has_code(poll_id, code_hash):
+        raise HTTPException(403, "invalid voting code")
+
+    # Everything below runs under one lock per code, so parallel requests with the same code
+    # cannot each create their own invoice.
+    with code_lock(poll_id, code_hash):
+        for b in db.ballots_for_code(poll_id, code_hash):
+            if b["status"] in ("pending", "detected"):
+                b = refresh_ballot(b["invoice_id"]) or b
+            if b["status"] in ("confirmed", "detected", "duplicate_rejected", "late_rejected"):
+                raise HTTPException(409, "this code has already voted")
+            if b["status"] == "pending":
+                if b["option"] == body.option:
+                    return {"invoice_id": b["invoice_id"], "checkout_url": b["checkout_url"], "price_zec": b["price_zec"],
+                            "expires_at": b["expires_at"], "status": "pending", "mode": payments.mode, "resumed": True}
+                raise HTTPException(409, "a payment for another option is still open for this code; wait until it expires")
+
+        try:
+            inv = payments.create_invoice(invoice_label(poll_id, body.option), settings.vote_price_eur)
+        except CipherPayError as e:
+            raise HTTPException(502, str(e))
+        try:
+            db.add_ballot({"invoice_id": inv["invoice_id"], "poll_id": poll_id, "code_hash": code_hash, "option": body.option,
+                           "checkout_url": inv["checkout_url"], "price_zec": inv.get("price_zec"),
+                           "expires_at": inv.get("expires_at")})
+        except sqlite3.IntegrityError:
+            raise HTTPException(409, "another vote with this code is already in progress")
+    return {"invoice_id": inv["invoice_id"], "checkout_url": inv["checkout_url"], "price_zec": inv.get("price_zec"),
+            "expires_at": inv.get("expires_at"), "status": "pending", "mode": payments.mode, "resumed": False}
+
+
+@app.get("/api/ballots/{invoice_id}")
+def ballot_status(invoice_id: str):
+    b = db.get_ballot(invoice_id)
+    if not b:
+        raise HTTPException(404, "ballot not found")
+    if b["status"] in ("pending", "detected"):
+        b = refresh_ballot(invoice_id) or b
+    return {"invoice_id": invoice_id, "status": b["status"], "txid": b["txid"], "poll_id": b["poll_id"], "mode": payments.mode}
+
+
+@app.get("/api/polls/{poll_id}/protocol")
+def get_protocol(poll_id: str):
+    poll = db.get_poll(poll_id)
+    if not poll:
+        raise HTTPException(404, "poll not found")
+    return protocol(poll)
+
+
+@app.post("/api/verify")
+def verify(payload: dict):
+    return verify_protocol(payload)
+
+
+@app.get("/api/polls/{poll_id}/verify-live")
+def verify_live(poll_id: str):
+    """Re-asks the payment processor about every counted ballot: is it paid, with the same txid,
+    and does the option written on the invoice (when the ballot was created) match the counted option?
+    This catches a protocol whose options were edited and whose tally was then recomputed."""
+    poll = db.get_poll(poll_id)
+    if not poll:
+        raise HTTPException(404, "poll not found")
+    proto = protocol(poll)
+    offline = verify_protocol(proto)
+    checks = []
+    for b in proto["ballots"]:
+        try:
+            st = payments.get_status(b["invoice_id"])
+            paid = st["status"] == "confirmed" and bool(st.get("txid")) and st["txid"] == b["txid"]
+            label = payments.get_invoice_label(b["invoice_id"])
+            option_ok = None if label is None else label == invoice_label(poll_id, b["option"])
+            checks.append({"invoice_id": b["invoice_id"], "txid": b["txid"], "paid": paid,
+                           "option_matches_invoice": option_ok, "remote_status": st.get("raw_status")})
+        except CipherPayError as e:
+            checks.append({"invoice_id": b["invoice_id"], "txid": b["txid"], "paid": False, "error": str(e)})
+    all_paid = all(c["paid"] for c in checks)
+    options_ok = all(c.get("option_matches_invoice") is not False for c in checks)
+    if not options_ok:
+        offline = {**offline, "valid": False,
+                   "reason": "; ".join(filter(None, [offline["reason"], "counted option differs from the paid invoice"]))}
+    offline["all_options_match_invoices"] = options_ok
+    return {**offline, "valid": offline["valid"] and all_paid, "payments_checked": len(checks),
+            "all_payments_confirmed": all_paid, "payment_checks": checks, "mode": payments.mode}
+
+
+@app.post("/api/cipherpay/webhook")
+async def cipherpay_webhook(request: Request):
+    body = await request.body()
+    sig = request.headers.get("x-cipherpay-signature", "")
+    ts = request.headers.get("x-cipherpay-timestamp", "")
+    if not verify_webhook_signature(settings.cipherpay_webhook_secret, ts, body, sig):
+        raise HTTPException(401, "bad signature")
+    try:
+        event = json.loads(body)
+    except json.JSONDecodeError:
+        raise HTTPException(400, "invalid JSON")
+    invoice_id = event.get("invoice_id")
+    if not invoice_id or not db.get_ballot(invoice_id):
+        return {"ok": True, "ignored": True}
+    # Do not trust the webhook body alone: re-check the invoice with the API.
+    b = await asyncio.to_thread(refresh_ballot, invoice_id)
+    return {"ok": True, "status": b["status"] if b else None}
+
+
+# ---------------------------------------------------------------- compatibility routes (team frontend contract)
+# Thin aliases over the endpoints above, so the team's frontend and ours can both talk to one backend.
+@app.get("/api/capabilities")
+def capabilities():
+    live = payments.mode != "simulation"
+    return {"ready": live, "cipherpay": live, "mode": payments.mode, "simulation": not live,
+            "network": settings.network_label, "vote_price_eur": settings.vote_price_eur,
+            "admin_configured": bool(settings.admin_token)}
+
+
+@app.get("/api/public/polls")
+def public_polls():
+    return list_polls()
+
+
+@app.post("/api/polls/{poll_id}/invoice")
+def create_vote_invoice(poll_id: str, payload: dict):
+    code = payload.get("code") or payload.get("voting_code") or payload.get("voter_code") or ""
+    option = payload.get("option") or payload.get("choice") or payload.get("option_id") or ""
+    if not isinstance(code, str) or not isinstance(option, str):
+        raise HTTPException(400, "code and option must be strings")
+    try:
+        body = VoteIn(code=code, option=option)
+    except ValueError:
+        raise HTTPException(400, "code and option are required")
+    return vote(poll_id, body)
+
+
+@app.get("/api/polls/{poll_id}/invoices/{invoice_id}")
+def poll_invoice_status(poll_id: str, invoice_id: str):
+    b = db.get_ballot(invoice_id)
+    if not b or b["poll_id"] != poll_id:
+        raise HTTPException(404, "invoice not found for this poll")
+    return ballot_status(invoice_id)
+
+
+@app.get("/api/polls/{poll_id}/results")
+def poll_results(poll_id: str):
+    return get_poll(poll_id)
+
+
+@app.get("/api/polls/{poll_id}/audit")
+def poll_audit(poll_id: str):
+    return get_protocol(poll_id)
+
+
+# ---------------------------------------------------------------- simulation-only helpers
+@app.post("/api/dev/simulate-payment/{invoice_id}")
+def simulate_payment(invoice_id: str, x_admin_token: str | None = Header(default=None)):
+    if payments.mode != "simulation":
+        raise HTTPException(404, "not available with a real payment processor")
+    require_admin(x_admin_token)
+    try:
+        payments.simulate_payment(invoice_id)
+    except CipherPayError as e:
+        raise HTTPException(404, str(e))
+    return refresh_ballot(invoice_id)
+
+
+@app.get("/simulated-checkout/{invoice_id}", response_class=HTMLResponse)
+def simulated_checkout(invoice_id: str):
+    return HTMLResponse(
+        "<!doctype html><meta charset='utf-8'><title>SIMULATION</title>"
+        "<body style='font-family:sans-serif;padding:40px;background:#300;color:#fff'>"
+        "<h1>SIMULATION — no real Zcash payment</h1>"
+        "<p>The server runs without a CipherPay API key. Set CIPHERPAY_API_KEY to use real shielded payments.</p>"
+        "</body>")
+
+
+# ---------------------------------------------------------------- frontend
+frontend = Path(settings.frontend_dir)
+if (frontend / "static").is_dir():
+    app.mount("/static", StaticFiles(directory=frontend / "static"), name="static")
+
+
+@app.get("/")
+def index():
+    page = frontend / "index.html"
+    if page.exists():
+        return FileResponse(page)
+    return JSONResponse({"service": "dauys", "mode": payments.mode, "hint": "frontend/index.html not found"})

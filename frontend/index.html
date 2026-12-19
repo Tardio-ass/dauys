@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dauys — private community voting on Zcash</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-symbol">Ⓩ</span><div><div>Dauys <span class="badge" id="modeBadge">…</span></div><small data-i18n="tagline">1 человек = 1 голос · тайно · проверяемо · built on Zcash</small></div></div>
+    <nav class="tabs" id="navTabs">
+      <button data-route="create" class="tab active"><span class="tab-icon">▢</span><span><b data-i18n="nav_create">Создать опрос</b><small>Create</small></span></button>
+      <button data-route="vote" class="tab"><span class="tab-icon">♧</span><span><b data-i18n="nav_vote">Голосовать</b><small>Vote</small></span></button>
+      <button data-route="results" class="tab"><span class="tab-icon">▥</span><span><b data-i18n="nav_results">Результаты</b><small>Results</small></span></button>
+      <button data-route="verify" class="tab"><span class="tab-icon">◉</span><span><b data-i18n="nav_verify">Проверка</b><small>Verify</small></span></button>
+    </nav>
+    <div class="topbar-right">
+      <button id="langToggle" class="lang-toggle" title="Language">RU</button>
+      <span class="network-badge" id="networkBadge">…</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="intro"><h1 data-i18n="intro_title">Тайное голосование для Zcash-сообществ</h1><p data-i18n="intro_text">Каждый участник получает одноразовый код. Голос — это приватная (shielded) транзакция Zcash. Никто не видит, кто как голосовал, а итог может пересчитать любой.</p></div>
+    <div id="simWarning" class="verdict fail" hidden data-i18n="sim_warning">РЕЖИМ СИМУЛЯЦИИ: на сервере нет ключа CipherPay, реальных платежей нет.</div>
+
+    <div class="dashboard">
+      <section id="page-create" class="page card">
+        <h2 data-i18n="create_title">1. Создать опрос</h2>
+        <form id="createPollForm" class="fields">
+          <label><span data-i18n="f_admin">Админ-токен</span> <input name="admin" type="password" autocomplete="off" required /></label>
+          <label><span data-i18n="f_id">ID опроса</span> <input name="id" placeholder="ASTANA-01" required /></label>
+          <label><span data-i18n="f_title_ru">Вопрос (RU)</span> <input name="title_ru" placeholder="На что потратить фонд клуба?" required /></label>
+          <label><span data-i18n="f_title_kz">Вопрос (KZ)</span> <input name="title_kz" placeholder="Клуб қорын неге жұмсаймыз?" required /></label>
+          <label><span data-i18n="f_title_en">Вопрос (EN)</span> <input name="title_en" placeholder="How should we spend the club fund?" /></label>
+          <label><span data-i18n="f_options">Варианты (через запятую)</span> <input name="options" value="Meetup, Workshop, Hackathon prizes" required /></label>
+          <label><span data-i18n="f_voters">Число участников</span> <input name="voters" type="number" min="1" max="1000" value="10" required /></label>
+          <button type="submit" class="btn-primary" data-i18n="btn_create">＋ Создать опрос</button>
+        </form>
+        <div id="codesBox" hidden>
+          <p class="hint" data-i18n="codes_hint">Коды показываются ОДИН раз. Распечатайте и раздайте случайно. На сервере хранятся только хэши.</p>
+          <pre id="codesList" class="output"></pre>
+        </div>
+        <pre id="createOutput" class="output"></pre>
+      </section>
+
+      <section id="page-vote" class="page card">
+        <h2 data-i18n="vote_title">2. Голосовать</h2>
+        <div class="fields">
+          <label><span data-i18n="f_poll">Опрос</span> <select id="votePollSelect"></select></label>
+          <label><span data-i18n="f_code">Ваш код</span> <input id="voteCode" placeholder="XXXX-XXXX-XXXX" autocomplete="off" /></label>
+          <label><span data-i18n="f_option">Вариант</span> <select id="voteOptionSelect"></select></label>
+          <button id="castVoteBtn" class="btn-primary" data-i18n="btn_vote">Перейти к оплате голоса</button>
+        </div>
+        <div id="payBox" hidden>
+          <p class="hint" data-i18n="pay_hint">Оплатите голос из любого shielded-кошелька Zcash. Голос засчитается автоматически после подтверждения в сети.</p>
+          <a id="payLink" class="btn-primary" target="_blank" rel="noopener" data-i18n="pay_open">Открыть страницу оплаты</a>
+          <div id="voteStatus" class="verdict"></div>
+        </div>
+        <pre id="voteOutput" class="output"></pre>
+      </section>
+
+      <section id="page-results" class="page card">
+        <h2 data-i18n="results_title">3. Результаты</h2>
+        <label class="poll-select-label"><span data-i18n="f_poll">Опрос</span> <select id="resultsPollSelect"></select></label>
+        <div id="resultsSummary" class="summary"></div>
+      </section>
+
+      <section id="page-verify" class="page card verify-card">
+        <h2 data-i18n="verify_title">4. Проверка</h2>
+        <p class="hint" data-i18n="verify_hint">Загрузите опубликованный протокол и пересчитайте голоса сами. Проверка «онлайн» дополнительно спрашивает платёжный сервис о каждой транзакции.</p>
+        <button id="loadProtocolBtn" class="btn-secondary" data-i18n="btn_load">Загрузить протокол</button>
+        <textarea id="verifyPayload" rows="4"></textarea>
+        <button id="runVerifyBtn" class="btn-primary" data-i18n="btn_verify">Пересчитать</button>
+        <button id="runLiveBtn" class="btn-secondary" data-i18n="btn_live">Проверить платежи онлайн</button>
+        <div id="verifyVerdict" class="verdict"></div>
+        <details><summary data-i18n="details">Детали</summary><pre id="verifyOutput" class="output"></pre></details>
+      </section>
+    </div>
+  </main>
+  <footer class="footer" data-i18n="footer">Dauys · Zcash shielded payments via CipherPay · open-source hackathon prototype</footer>
+  <script src="/static/app.js"></script>
+</body>
+</html>
