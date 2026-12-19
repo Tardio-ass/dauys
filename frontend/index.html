@@ -4,38 +4,80 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Dauys — private community voting on Zcash</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
-<body>
+<body class="is-splash">
+  <section id="splashScreen" class="splash" aria-label="Dauys">
+    <div class="splash-inner">
+      <div class="splash-handle">@dauys_vote</div>
+      <div class="splash-hero">
+        <h1 class="splash-title" data-i18n="splash_title">Тайное<br />голосование<br />без веса капитала</h1>
+        <p class="splash-sub" data-i18n="splash_sub">1 код = 1 голос · Zcash · Dauys</p>
+      </div>
+
+      <div class="splash-preview" aria-hidden="true">
+        <div class="splash-mini">
+          <div class="splash-mini-title">1. Создать опрос</div>
+          <div class="splash-mini-field"><span>Админ-токен</span><div></div></div>
+          <div class="splash-mini-field"><span>Вопрос (RU)</span><div>На что потратить фонд клуба?</div></div>
+          <div class="splash-mini-field"><span>Варианты</span><div>Meetup, Workshop</div></div>
+          <div class="splash-mini-btn">+ Создать</div>
+        </div>
+        <div class="splash-mini">
+          <div class="splash-mini-title">2. Голосовать</div>
+          <div class="splash-mini-field"><span>Опрос</span><div>ASTANA-01</div></div>
+          <div class="splash-mini-field"><span>Ваш код</span><div>XXXX-XXXX-XXXX</div></div>
+          <div class="splash-mini-field"><span>Вариант</span><div>Meetup</div></div>
+          <div class="splash-mini-btn">Перейти к оплате</div>
+        </div>
+        <div class="splash-mini">
+          <div class="splash-mini-title">3. Результаты</div>
+          <div class="splash-mini-bar"><span>Meetup</span><b>50%</b><i style="width:50%"></i></div>
+          <div class="splash-mini-bar"><span>Workshop</span><b>30%</b><i style="width:30%"></i></div>
+          <div class="splash-mini-bar"><span>Hackathon</span><b>20%</b><i style="width:20%"></i></div>
+        </div>
+        <div class="splash-mini">
+          <div class="splash-mini-title">4. Проверка</div>
+          <p class="splash-mini-text">Загрузите протокол и пересчитайте голоса сами. Онлайн-проверка сверяет каждую транзакцию.</p>
+          <div class="splash-mini-outline">Загрузить протокол</div>
+        </div>
+      </div>
+
+      <button id="enterAppBtn" class="splash-cta" type="button">
+        <span class="splash-cta-text" data-i18n="splash_cta">Приступить к голосованию</span>
+        <span class="splash-cta-arrow" data-i18n="splash_btn">Перейти →</span>
+      </button>
+    </div>
+  </section>
+
   <header class="topbar">
-    <div class="brand"><span class="brand-symbol">Ⓩ</span><div><div>Dauys <span class="badge" id="modeBadge">…</span></div><small data-i18n="tagline">1 человек = 1 голос · тайно · проверяемо · built on Zcash</small></div></div>
-    <nav class="tabs" id="navTabs">
-      <button data-route="create" class="tab active"><span class="tab-icon">▢</span><span><b data-i18n="nav_create">Создать опрос</b><small>Create</small></span></button>
-      <button data-route="vote" class="tab"><span class="tab-icon">♧</span><span><b data-i18n="nav_vote">Голосовать</b><small>Vote</small></span></button>
-      <button data-route="results" class="tab"><span class="tab-icon">▥</span><span><b data-i18n="nav_results">Результаты</b><small>Results</small></span></button>
-      <button data-route="verify" class="tab"><span class="tab-icon">◉</span><span><b data-i18n="nav_verify">Проверка</b><small>Verify</small></span></button>
-    </nav>
-    <div class="topbar-right">
-      <button id="langToggle" class="lang-toggle" title="Language">RU</button>
-      <span class="network-badge" id="networkBadge">…</span>
+    <div class="brand"><span class="brand-symbol">Ⓩ</span><span>Dauys</span></div>
+    <div class="lang-switch" id="langSwitch" role="group" aria-label="Language">
+      <button type="button" class="lang-opt" data-lang="kz">КАЗ</button>
+      <span class="lang-sep" aria-hidden="true">|</span>
+      <button type="button" class="lang-opt" data-lang="en">АНГЛ</button>
+      <span class="lang-sep" aria-hidden="true">|</span>
+      <button type="button" class="lang-opt active" data-lang="ru">РУС</button>
     </div>
   </header>
 
   <main class="container">
     <div class="intro"><h1 data-i18n="intro_title">Тайное голосование для Zcash-сообществ</h1><p data-i18n="intro_text">Каждый участник получает одноразовый код. Голос — это приватная (shielded) транзакция Zcash. Никто не видит, кто как голосовал, а итог может пересчитать любой.</p></div>
-    <div id="simWarning" class="verdict fail" hidden data-i18n="sim_warning">РЕЖИМ СИМУЛЯЦИИ: на сервере нет ключа CipherPay, реальных платежей нет.</div>
 
     <div class="dashboard">
       <section id="page-create" class="page card">
         <h2 data-i18n="create_title">1. Создать опрос</h2>
         <form id="createPollForm" class="fields">
           <label><span data-i18n="f_admin">Админ-токен</span> <input name="admin" type="password" autocomplete="off" required /></label>
-          <label><span data-i18n="f_id">ID опроса</span> <input name="id" placeholder="ASTANA-01" required /></label>
-          <label><span data-i18n="f_title_ru">Вопрос (RU)</span> <input name="title_ru" placeholder="На что потратить фонд клуба?" required /></label>
-          <label><span data-i18n="f_title_kz">Вопрос (KZ)</span> <input name="title_kz" placeholder="Клуб қорын неге жұмсаймыз?" required /></label>
-          <label><span data-i18n="f_title_en">Вопрос (EN)</span> <input name="title_en" placeholder="How should we spend the club fund?" /></label>
-          <label><span data-i18n="f_options">Варианты (через запятую)</span> <input name="options" value="Meetup, Workshop, Hackathon prizes" required /></label>
-          <label><span data-i18n="f_voters">Число участников</span> <input name="voters" type="number" min="1" max="1000" value="10" required /></label>
+          <label><span data-i18n="f_id">ID опроса</span> <input name="id" required /></label>
+          <label><span data-i18n="f_title_ru">Вопрос (RU)</span> <input name="title_ru" required /></label>
+          <label><span data-i18n="f_title_kz">Вопрос (KZ)</span> <input name="title_kz" required /></label>
+          <label><span data-i18n="f_title_en">Вопрос (EN)</span> <input name="title_en" /></label>
+          <label><span data-i18n="f_options">Варианты (через запятую)</span> <input name="options" required /></label>
+          <label><span data-i18n="f_voters">Число участников</span> <input name="voters" type="number" min="1" max="1000" required /></label>
           <button type="submit" class="btn-primary" data-i18n="btn_create">＋ Создать опрос</button>
         </form>
         <div id="codesBox" hidden>
@@ -49,7 +91,7 @@
         <h2 data-i18n="vote_title">2. Голосовать</h2>
         <div class="fields">
           <label><span data-i18n="f_poll">Опрос</span> <select id="votePollSelect"></select></label>
-          <label><span data-i18n="f_code">Ваш код</span> <input id="voteCode" placeholder="XXXX-XXXX-XXXX" autocomplete="off" /></label>
+          <label><span data-i18n="f_code">Ваш код</span> <input id="voteCode" autocomplete="off" /></label>
           <label><span data-i18n="f_option">Вариант</span> <select id="voteOptionSelect"></select></label>
           <button id="castVoteBtn" class="btn-primary" data-i18n="btn_vote">Перейти к оплате голоса</button>
         </div>

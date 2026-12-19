@@ -6,6 +6,10 @@ let statusTimer = null;
 
 const I18N = {
   ru: {
+    splash_title: "Тайное\nголосование\nбез веса капитала",
+    splash_sub: "1 код = 1 голос · Zcash · Dauys",
+    splash_cta: "Приступить к голосованию",
+    splash_btn: "Перейти →",
     tagline: "1 человек = 1 голос · тайно · проверяемо · built on Zcash",
     nav_create: "Создать опрос", nav_vote: "Голосовать", nav_results: "Результаты", nav_verify: "Проверка",
     intro_title: "Тайное голосование для Zcash-сообществ",
@@ -28,6 +32,10 @@ const I18N = {
     net: "Сеть", sim: "СИМУЛЯЦИЯ", live: "LIVE", err_json: "Ошибка JSON: ", closed: "закрыт",
   },
   kz: {
+    splash_title: "Капитал салмағынсыз\nқұпия дауыс беру",
+    splash_sub: "1 код = 1 дауыс · Zcash · Dauys",
+    splash_cta: "Дауыс беруге кірісу",
+    splash_btn: "Өту →",
     tagline: "1 адам = 1 дауыс · құпия · тексеруге болады · built on Zcash",
     nav_create: "Сауалнама құру", nav_vote: "Дауыс беру", nav_results: "Нәтижелер", nav_verify: "Тексеру",
     intro_title: "Zcash қауымдастықтарына арналған құпия дауыс беру",
@@ -50,6 +58,10 @@ const I18N = {
     net: "Желі", sim: "СИМУЛЯЦИЯ", live: "LIVE", err_json: "JSON қатесі: ", closed: "жабық",
   },
   en: {
+    splash_title: "Private voting\nwithout coin weight",
+    splash_sub: "1 code = 1 vote · Zcash · Dauys",
+    splash_cta: "Proceed to voting",
+    splash_btn: "Enter →",
     tagline: "1 person = 1 vote · private · verifiable · built on Zcash",
     nav_create: "Create poll", nav_vote: "Vote", nav_results: "Results", nav_verify: "Verify",
     intro_title: "Private voting for Zcash communities",
@@ -86,7 +98,9 @@ async function api(path, options = {}) {
 
 function applyI18n() {
   document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.getAttribute("data-i18n")); });
-  $("langToggle").textContent = lang.toUpperCase();
+  document.querySelectorAll(".lang-opt").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.lang === lang);
+  });
   document.documentElement.lang = lang === "kz" ? "kk" : lang;
 }
 
@@ -95,9 +109,18 @@ function pollTitle(p) { return (lang === "kz" ? p.title_kz : lang === "en" ? p.t
 async function loadConfig() {
   const cfg = await api("/api/config");
   mode = cfg.mode;
-  $("modeBadge").textContent = mode === "simulation" ? t("sim") : t("live");
-  $("networkBadge").textContent = `${t("net")}: ${cfg.network}`;
-  $("simWarning").hidden = mode !== "simulation";
+  if ($("modeBadge")) $("modeBadge").textContent = mode === "simulation" ? t("sim") : t("live");
+  if ($("networkBadge")) $("networkBadge").textContent = `${t("net")}: ${cfg.network}`;
+  if ($("simWarning")) $("simWarning").hidden = mode !== "simulation";
+}
+
+function enterApp(route) {
+  const splash = $("splashScreen");
+  if (!splash || splash.hidden) return;
+  splash.classList.add("is-leaving");
+  document.body.classList.remove("is-splash");
+  if (route) setRoute(route);
+  setTimeout(() => { splash.hidden = true; }, 450);
 }
 
 function setRoute(route) {
@@ -109,6 +132,15 @@ function setRoute(route) {
 function fillSelect(sel, items, valueOf, labelOf) {
   const prev = sel.value;
   sel.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement("option");
+    empty.value = "";
+    empty.textContent = "—";
+    sel.append(empty);
+    sel.disabled = true;
+    return;
+  }
+  sel.disabled = false;
   items.forEach((it) => {
     const o = document.createElement("option");
     o.value = valueOf(it);
@@ -181,9 +213,11 @@ function watchBallot(invoiceId) {
   statusTimer = setInterval(check, 5000);
 }
 
-$("navTabs").addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) setRoute(b.dataset.route); });
-$("langToggle").addEventListener("click", () => {
-  lang = LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length];
+$("navTabs")?.addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) setRoute(b.dataset.route); });
+$("langSwitch")?.addEventListener("click", (e) => {
+  const b = e.target.closest(".lang-opt");
+  if (!b || b.dataset.lang === lang) return;
+  lang = b.dataset.lang;
   applyI18n(); loadConfig(); fetchPolls();
 });
 $("votePollSelect").addEventListener("change", syncVoteOptions);
@@ -258,6 +292,8 @@ $("runLiveBtn").addEventListener("click", async () => {
   try { showVerdict(await api(`/api/polls/${encodeURIComponent(poll.id)}/verify-live`)); }
   catch (err) { $("verifyVerdict").className = "verdict fail"; $("verifyVerdict").textContent = err.message; }
 });
+
+$("enterAppBtn")?.addEventListener("click", () => enterApp());
 
 applyI18n();
 loadConfig().then(fetchPolls);
