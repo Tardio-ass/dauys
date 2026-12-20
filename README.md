@@ -1,10 +1,11 @@
-# Dauys — private one-person-one-vote polls on Zcash
+# Dauys Club — private one-person-one-vote polls for communities on Zcash
 
 **Track:** IV. Governance & Coordination · Zcash Build Weekend 2026
 **Demo video:** _link added at submission_
 **License:** MIT · **UI:** Kazakh / Russian / English
 
-*Dauys* (Kazakh: «дауыс») means *voice* and *vote*.
+*Dauys* (Kazakh: «дауыс») means *voice* and *vote*. **Dauys Club** is built for clubs, meetups and community funds,
+and is not related to other projects with a similar name.
 
 ## The problem
 
@@ -13,22 +14,39 @@ and on transparent chains everyone can see who voted for what. Small communities
 meetups and local Zcash groups need the opposite: **one person, one vote**, a **secret ballot**,
 and a **result anyone can recount**. They also need it without a crypto PhD, in their own language.
 
-## What Dauys does (working now, tested on mainnet)
+## What Dauys Club does (working now, tested on mainnet)
 
 1. **Create a poll.** The organizer writes a question and options and chooses the number of members.
-   The server generates one-time codes (`XXXX-XXXX-XXXX`). They are shown **once**. The server stores
-   only SHA-256 hashes and a **commitment** over the whole list, so codes cannot be added later unnoticed.
-2. **Vote.** A member enters a code and picks an option. Dauys creates a CipherPay invoice with a
+   The server generates one-time **invite codes** (`XXXX-XXXX-XXXX`). They are shown **once**. The server stores
+   only SHA-256 hashes and a **commitment** over the whole list, so invites cannot be added later unnoticed.
+2. **Get an anonymous pass (blind signature).** The member's browser creates a random pass, *blinds* it, and sends
+   it with the invite code. The server checks the invite (one pass per invite) and signs **without seeing the pass**.
+   The browser unblinds the signature. The organizer knows that Aigerim's invite was used, but **cannot tell which
+   ballot is hers**: the vote is cast with the pass, never with the invite.
+3. **Vote.** The member picks an option and sends the pass. Dauys Club creates a CipherPay invoice with a
    **unique shielded address for this vote**.
-3. **Pay privately.** The member pays a small amount (≈ €0.10) from any shielded Zcash wallet.
+4. **Pay privately.** The member pays a small amount (≈ €0.10) from any shielded Zcash wallet.
    CipherPay detects the payment with the poll wallet's **viewing key** (watch-only; it cannot spend).
-4. **Count.** A vote is counted only when the payment is confirmed and has a txid, and only once per code.
-   Repeat votes, unknown codes and votes after closing are rejected.
-5. **Verify.** Anyone can download the protocol and recount it. *Verify live* asks the payment
+5. **Count.** A vote is counted only when the payment is confirmed and has a txid, and only once per pass.
+   Repeat votes, forged passes and votes after closing are rejected.
+6. **Verify.** Anyone can download the protocol and recount it. *Verify live* asks the payment
    processor about every counted vote.
 
 Demo convenience: «Fill with an example», click a code to vote with it, option cards, live result bars, and
 a one-click «Verify this poll» button.
+
+### Anonymous passes in one picture
+
+```
+browser: token (random), m = FDH(poll, token), b = m·rᵉ mod n  ──(invite code, b)──▶  server: invite unused? s' = bᵈ mod n
+browser: s = s'·r⁻¹ mod n   (s is a valid RSA signature on m; the server never saw token, m or s)
+browser ──(token, s, option)──▶ server: sᵉ ≡ FDH(poll, token)?  pass not used yet?  → invoice
+```
+
+Anyone can check every pass in the published protocol with the poll's public key `(n, e)`: the verifier
+recomputes `FDH(poll, token)`, checks `sᵉ mod n`, rejects any pass used twice, and checks
+`counted votes ≤ passes issued ≤ invites`. Implementation: `backend/blind.py` and the same FDH in
+`frontend/static/app.js` (textbook blind RSA with a SHA-256 full-domain hash, 2048-bit key per poll).
 
 ## Why each vote is a Zcash payment
 
@@ -47,7 +65,8 @@ to the fund the poll is about. The price is set by `VOTE_PRICE_EUR`.
 | Data | Server (organizer) | CipherPay | Zcash chain | Public protocol |
 |---|---|---|---|---|
 | Plain voting code | no (hash only) | no | no | no (hash only) |
-| Who a code was given to | only if the organizer records it | no | no | no |
+| Who received which invite | only if the organizer records it | no | no | no |
+| Which ballot belongs to which invite | **no** (blind signature) | no | no | no |
 | Option chosen | yes | **no while the poll is open**: invoice label carries only `H(poll, option, salt)` | no | yes, per code hash |
 | Payment sender / amount | no | amount only | **no** (shielded) | no |
 | Invoice id, txid, salt | yes | its own invoices | — | **only after the poll closes** |
@@ -78,7 +97,32 @@ confirm that the counted option is the one fixed at payment time.
 | Wallets tested | Zillions (voter), Zingo (poll wallet) |
 | Status updates | polling the CipherPay API every few seconds; signed webhook endpoint as a second path |
 
+## Jury walkthrough (2 minutes, no wallet needed)
+
+1. Start it with one command (see below). Without a CipherPay key it runs in **SIMULATION** mode, with a red banner.
+   The admin token is printed in the terminal.
+2. **Create a poll:** click **Fill with an example**, paste the admin token, then click **Create poll**. One-time codes appear.
+3. **Vote:** click any code. It is filled into the Vote form. Pick an option and click **Continue to vote payment**.
+4. Click **Open payment page**. In simulation, a red page opens: paste the admin token and click **Simulate payment**.
+   In live mode this is CipherPay's checkout, and you pay from any shielded Zcash wallet.
+5. Watch the steps turn green. Then try the **same code again**: it is rejected.
+6. **Results:** the bars and turnout update. The note says payment references are hidden while the poll is open.
+7. **Close poll**, then **Verify this poll**. You should see *MATCH*. Change an option in the protocol text and click
+   **Recount**: you should see *MISMATCH*.
+
+The real mainnet flow is shown in the demo video.
+
 ## Run it
+
+**One command**
+
+- Windows: `powershell -ExecutionPolicy Bypass -File run.ps1`
+- macOS / Linux: `./run.sh`
+
+The script creates `.venv`, installs dependencies, creates `.env` with a fresh admin token (printed once) and starts the
+server at http://127.0.0.1:8000.
+
+**Manual**
 
 Requires Python 3.11+.
 
@@ -109,7 +153,7 @@ Open http://127.0.0.1:8000.
 ## Tests
 
 ```bash
-pytest -q        # 17 tests
+pytest -q        # 21 tests
 ```
 
 The tests cover:
@@ -120,9 +164,11 @@ The tests cover:
 - no counting without a txid;
 - tamper detection: a changed vote, an added code, a wrong tally or a duplicate;
 - a server-side option rewrite, caught by `verify-live`;
-- **no option, invoice id or txid leaks** to the payment processor or the public protocol while a poll is open.
+- **no option, invoice id or txid leaks** to the payment processor or the public protocol while a poll is open;
+- **anonymous passes:** one pass per invite, one vote per pass, forged passes rejected, a plain invite cannot vote,
+  the database holds no link between invite and ballot, and the verifier catches an invented ballot or an inflated count.
 
-One code = one counted vote is enforced twice: by a per-code lock in the app and by partial UNIQUE indexes in SQLite.
+One pass = one counted vote is enforced twice: by a per-code lock in the app and by partial UNIQUE indexes in SQLite.
 
 ## API
 
@@ -132,7 +178,8 @@ One code = one counted vote is enforced twice: by a per-code lock in the app and
 | GET | `/api/polls` · `/api/polls/{id}` · `/api/polls/{id}/results` | polls and tallies |
 | POST | `/api/polls` | create a poll (header `X-Admin-Token`); returns the codes once |
 | POST | `/api/polls/{id}/close` | close a poll (admin) |
-| POST | `/api/polls/{id}/vote` · `/api/polls/{id}/invoice` | `{code, option}` → payment link |
+| POST | `/api/polls/{id}/pass` | `{code, blinded}` → blind signature (one per invite) |
+| POST | `/api/polls/{id}/vote` · `/api/polls/{id}/invoice` | `{token, signature, option}` → payment link (`{code, option}` for polls created with `blind: false`) |
 | GET | `/api/ballots/{invoice_id}` | payment / vote status |
 | GET | `/api/polls/{id}/protocol` · `/api/polls/{id}/audit` | public protocol |
 | POST | `/api/verify` | offline recount of a protocol |
@@ -143,11 +190,14 @@ One code = one counted vote is enforced twice: by a per-code lock in the app and
 
 We are explicit about what this prototype does **not** solve:
 
-- **Trust in the organizer.** The organizer generates and hands out the codes. The commitment stops codes being
-  added later, and turnout (`used / issued`) is public, but an organizer could still vote with codes they never
-  handed out. *Next:* members create their own secret and the organizer only approves it (blind signatures or
-  Semaphore-style membership proofs).
-- **No coercion resistance.** A voter can show someone their code and prove how they voted. This is an open
+- **Organizer anonymity: solved with blind signatures.** The organizer cannot link a ballot to an invite.
+- **Organizer honesty: partly.** The organizer still decides who gets invites. They could request passes for invites
+  they never handed out, or (since the server holds the signing key) mint extra passes. The commitment, public
+  `passes issued` and turnout make this visible, but do not prevent it. *Next:* publish the invite list owners per
+  apartment or member so each member can confirm their own invite, or use threshold signing.
+- **Timing.** If a voter gets a pass and votes in the same second from the same IP, the web server could correlate
+  them. For strong anonymity: get the pass, then vote later or from another network.
+- **No coercion resistance.** A voter can show someone their pass and prove how they voted. This is an open
   problem for most e-voting systems (see MACI).
 - **Payment processor.** CipherPay cannot read choices while voting is open. After closing it can link its
   invoices to options, though not to people. A voter who opens the checkout page reveals their IP to CipherPay;
@@ -163,10 +213,10 @@ We are explicit about what this prototype does **not** solve:
 
 | Name | Role |
 |---|---|
-| _name_ | _role_ |
-| _name_ | _role_ |
-| _name_ | _role_ |
-| _name_ | _role_ |
+| Alikhan Muratov | Full-stack, Zcash / CipherPay integration, mainnet testing |
+| Dias Syzdykov | Frontend |
+| Erlan | Backend |
+| Akzhol | Backend |
 
 ## Existing work, third-party components and AI assistance
 

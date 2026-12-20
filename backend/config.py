@@ -39,6 +39,7 @@ class Settings:
         # Price of one vote. Covers nothing but the on-chain transfer; it goes to the poll wallet.
         self.vote_price_eur = float(os.getenv("VOTE_PRICE_EUR", "0.10"))
         self.poll_interval_s = float(os.getenv("POLL_INTERVAL_S", "15"))
+        self.pass_key_bits = int(os.getenv("PASS_KEY_BITS", "2048"))  # RSA key for anonymous voting passes
         self.network_label = os.getenv("ZCASH_NETWORK", "mainnet")
 
     @property
