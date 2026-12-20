@@ -1,7 +1,8 @@
 # Dauys Club — private one-person-one-vote polls for communities on Zcash
 
 **Track:** IV. Governance & Coordination · Zcash Build Weekend 2026
-**Demo video:** _link added at submission_
+**Demo video:** posted in the Zcash KZ Submission topic, https://t.me/zcashkz/595 (2:16, real mainnet vote; AI voiceover)
+**Repository:** https://github.com/Tardio-ass/dauys · **Submitted version:** the commit hash given in the submission form (branch `main`)
 **License:** MIT · **UI:** Kazakh / Russian / English
 
 *Dauys* (Kazakh: «дауыс») means *voice* and *vote*. **Dauys Club** is built for clubs, meetups and community funds,
@@ -76,6 +77,24 @@ While a poll is open, the protocol publishes code hashes, options and the tally,
 txids or timestamps. Otherwise the payment processor could match its invoices to choices. When the poll is
 closed, everything is published, including each salt. Anyone can then recompute the invoice label and
 confirm that the counted option is the one fixed at payment time.
+
+## Who enforces what
+
+Shielded Zcash payments alone do not decide who may vote or stop double voting. This is the split:
+
+| Rule | Enforced by |
+|---|---|
+| Who is eligible (one invite per member) | the **organizer**, off-line, when handing out invites; the invite list is fixed by a public commitment |
+| One pass per invite | the **Dauys Club server** (atomic check in SQLite) |
+| The organizer cannot link a ballot to an invite | **math**: blind RSA signature; the server never sees the pass |
+| One counted vote per pass, only valid passes | the **server** (lock + UNIQUE index); re-checked by **anyone** with the public key in the protocol |
+| A vote counts only after a real payment | **Zcash** (shielded tx with txid) + **CipherPay** (detection via viewing key) + the **server** (no txid, no count) |
+| The tally is correct | **anyone**: offline recount of the published protocol; `verify-live` re-checks every payment |
+| The payment processor cannot read choices while voting is open | the **server**: invoice label is a salted hash; payment refs are published only after closing |
+
+**Funds safety.** Dauys Club never holds spending keys or funds. CipherPay gets only the poll wallet's *viewing key*
+(watch-only). Voters pay from their own wallets; the money goes straight to the community wallet. This is why using
+mainnet with a few cents per vote is safe for this unaudited prototype.
 
 ## How to verify a result
 
@@ -224,4 +243,4 @@ We are explicit about what this prototype does **not** solve:
 - **Written this weekend:** all code in this repository.
 - **AI assistance:** we used Claude (Anthropic) as a coding assistant for backend code, tests, frontend layout and styling,
   and this README. The team chose the idea, made the design decisions, ran the real mainnet payments, reviewed the code
-  and tested every flow by hand.
+  and tested every flow by hand. The demo video uses an AI-generated voiceover. The logo was drawn by the team.
