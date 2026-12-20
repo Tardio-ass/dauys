@@ -52,9 +52,17 @@ class DB:
         self.lock = threading.Lock()
         with self.lock:
             self.conn.executescript(SCHEMA)
-            cols = {r[1] for r in self.conn.execute("PRAGMA table_info(ballots)")}
-            if "salt" not in cols:  # databases created before the salted labels
-                self.conn.execute("ALTER TABLE ballots ADD COLUMN salt TEXT")
+            # Columns added after the first release: add them to existing databases.
+            migrations = {
+                "ballots": {"salt": "TEXT", "token": "TEXT", "signature": "TEXT"},
+                "polls": {"blind": "INTEGER NOT NULL DEFAULT 0", "pass_n": "TEXT", "pass_e": "INTEGER", "pass_d": "TEXT"},
+                "codes": {"pass_issued": "INTEGER NOT NULL DEFAULT 0", "blinded_hash": "TEXT", "blind_sig": "TEXT"},
+            }
+            for table, cols in migrations.items():
+                have = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+                for col, decl in cols.items():
+                    if col not in have:
+                        self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
             self.conn.commit()
 
     def execute(self, sql: str, params: tuple = ()):
@@ -71,10 +79,11 @@ class DB:
     def create_poll(self, poll: dict, code_hashes: list[str]) -> None:
         with self.lock:
             self.conn.execute(
-                "INSERT INTO polls (id, title_ru, title_kz, title_en, options, commitment, status, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, 'open', ?)",
+                "INSERT INTO polls (id, title_ru, title_kz, title_en, options, commitment, status, created_at, "
+                "blind, pass_n, pass_e, pass_d) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)",
                 (poll["id"], poll["title_ru"], poll["title_kz"], poll["title_en"],
-                 json.dumps(poll["options"], ensure_ascii=False), poll["commitment"], now()),
+                 json.dumps(poll["options"], ensure_ascii=False), poll["commitment"], now(),
+                 1 if poll.get("blind") else 0, poll.get("pass_n"), poll.get("pass_e"), poll.get("pass_d")),
             )
             self.conn.executemany(
                 "INSERT INTO codes (poll_id, code_hash) VALUES (?, ?)",
@@ -104,16 +113,32 @@ class DB:
     def has_code(self, poll_id: str, code_hash: str) -> bool:
         return bool(self.query("SELECT 1 FROM codes WHERE poll_id = ? AND code_hash = ?", (poll_id, code_hash)))
 
+    def get_code(self, poll_id: str, code_hash: str) -> dict | None:
+        rows = self.query("SELECT * FROM codes WHERE poll_id = ? AND code_hash = ?", (poll_id, code_hash))
+        return dict(rows[0]) if rows else None
+
+    def mark_pass_issued(self, poll_id: str, code_hash: str, blinded_hash: str, blind_sig: str) -> bool:
+        """Atomically marks an invite as used. False if it was already used."""
+        cur = self.execute(
+            "UPDATE codes SET pass_issued = 1, blinded_hash = ?, blind_sig = ? "
+            "WHERE poll_id = ? AND code_hash = ? AND pass_issued = 0",
+            (blinded_hash, blind_sig, poll_id, code_hash))
+        return cur.rowcount == 1
+
+    def passes_issued(self, poll_id: str) -> int:
+        return self.query("SELECT COUNT(*) AS c FROM codes WHERE poll_id = ? AND pass_issued = 1", (poll_id,))[0]["c"]
+
     def set_poll_status(self, poll_id: str, status: str) -> None:
         self.execute("UPDATE polls SET status = ? WHERE id = ?", (status, poll_id))
 
     # --- ballots ---
     def add_ballot(self, b: dict) -> None:
         self.execute(
-            "INSERT INTO ballots (invoice_id, poll_id, code_hash, option, status, checkout_url, price_zec, expires_at, salt, created_at) "
-            "VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)",
+            "INSERT INTO ballots (invoice_id, poll_id, code_hash, option, status, checkout_url, price_zec, expires_at, salt, "
+            "token, signature, created_at) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)",
             (b["invoice_id"], b["poll_id"], b["code_hash"], b["option"], b["checkout_url"],
-             None if b.get("price_zec") is None else str(b["price_zec"]), b.get("expires_at"), b.get("salt"), now()),
+             None if b.get("price_zec") is None else str(b["price_zec"]), b.get("expires_at"), b.get("salt"),
+             b.get("token"), b.get("signature"), now()),
         )
 
     def get_ballot(self, invoice_id: str) -> dict | None:

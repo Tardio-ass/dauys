@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import blind as blindsig
 from .cipherpay import CipherPayClient, CipherPayError, SimulatedCipherPay, verify_webhook_signature
 from .codes import commitment, generate_codes, hash_code
 from .config import settings
@@ -28,6 +29,8 @@ from .verifier import recount, verify_protocol
 log = logging.getLogger("dauys")
 POLL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{2,40}$")
 MAX_VOTERS = 1000
+TOKEN_RE = re.compile(r"^[0-9a-f]{64}$")
+HEX_RE = re.compile(r"^[0-9a-f]{1,2048}$")
 FINAL_STATUSES = ("confirmed", "duplicate_rejected", "late_rejected")
 
 
@@ -145,12 +148,22 @@ def require_admin(token: str | None) -> None:
 
 def public_ballot(b: dict, reveal_payment_refs: bool) -> dict:
     # No plain codes exist anywhere on the server. Only the code hash, the choice and (after closing) the payment reference.
+    # For anonymous-pass polls "code_hash" is the pass key H(token); token + signature let anyone check the pass.
+    out = {"code_hash": b["code_hash"], "option": b["option"], "status": b["status"]}
+    if b.get("token"):
+        out.update(token=b["token"], signature=b["signature"])
     if not reveal_payment_refs:
         # While voting is open, publishing invoice id / txid / time next to the option would let the payment
         # processor (which knows its own invoices) read every choice. They are published when the poll closes.
-        return {"code_hash": b["code_hash"], "option": b["option"], "status": b["status"]}
-    return {"code_hash": b["code_hash"], "option": b["option"], "invoice_id": b["invoice_id"],
-            "txid": b["txid"], "status": b["status"], "confirmed_at": b["confirmed_at"], "salt": b.get("salt")}
+        return out
+    out.update(invoice_id=b["invoice_id"], txid=b["txid"], confirmed_at=b["confirmed_at"], salt=b.get("salt"))
+    return out
+
+
+def pass_key(poll: dict) -> dict | None:
+    if not poll.get("blind"):
+        return None
+    return {"n": format(int(poll["pass_n"]), "x"), "e": poll["pass_e"], "scheme": "dauys-blind-rsa-fdh-sha256/v1"}
 
 
 def protocol(poll: dict, reveal_payment_refs: bool | None = None) -> dict:
@@ -171,6 +184,8 @@ def protocol(poll: dict, reveal_payment_refs: bool | None = None) -> dict:
         "payment_refs": "published" if reveal_payment_refs else "hidden_until_close",
         "code_hashes": code_hashes,
         "commitment": poll["commitment"],
+        "pass_key": pass_key(poll),
+        "passes_issued": db.passes_issued(poll["id"]) if poll.get("blind") else None,
         "ballots": [public_ballot(b, reveal_payment_refs) for b in counted],
         "tally": recount(counted, poll["options"]),
         "generated_at": now(),
@@ -184,6 +199,8 @@ def summary(poll: dict) -> dict:
         "id": poll["id"], "title_ru": poll["title_ru"], "title_kz": poll["title_kz"], "title_en": poll["title_en"],
         "options": poll["options"], "status": poll["status"], "commitment": poll["commitment"],
         "voters": len(db.code_hashes(poll["id"])), "votes": len(counted), "tally": tally,
+        "blind": bool(poll.get("blind")), "pass_key": pass_key(poll),
+        "passes_issued": db.passes_issued(poll["id"]) if poll.get("blind") else None,
     }
 
 
@@ -195,11 +212,20 @@ class PollIn(BaseModel):
     title_en: str = Field(default="", max_length=200)
     options: list[str] = Field(min_length=2, max_length=10)
     voters: int = Field(ge=1, le=MAX_VOTERS)
+    # Anonymous passes: codes become invites, votes are cast with blind-signed passes (see blind.py).
+    blind: bool = False
 
 
 class VoteIn(BaseModel):
-    code: str = Field(min_length=4, max_length=40)
     option: str
+    code: str | None = Field(default=None, min_length=4, max_length=40)   # simple polls
+    token: str | None = None        # anonymous-pass polls: 64 hex chars made by the voter's browser
+    signature: str | None = None    # unblinded server signature on the token (hex)
+
+
+class PassIn(BaseModel):
+    code: str = Field(min_length=4, max_length=40)
+    blinded: str = Field(min_length=1, max_length=2048)
 
 
 @app.get("/api/config")
@@ -231,9 +257,13 @@ def create_poll(body: PollIn, x_admin_token: str | None = Header(default=None)):
     if db.get_poll(body.id):
         raise HTTPException(409, "poll id already exists")
     codes, hashes = generate_codes(body.id, body.voters)
+    key = {}
+    if body.blind:
+        n, e, d = blindsig.keygen(settings.pass_key_bits)
+        key = {"blind": True, "pass_n": str(n), "pass_e": e, "pass_d": str(d)}
     db.create_poll({"id": body.id, "title_ru": body.title_ru.strip(), "title_kz": body.title_kz.strip(),
                     "title_en": (body.title_en or body.title_ru).strip(), "options": options,
-                    "commitment": commitment(hashes)}, hashes)
+                    "commitment": commitment(hashes), **key}, hashes)
     return {
         "poll": summary(db.get_poll(body.id)),
         "codes": codes,  # shown ONCE. The server keeps only hashes.
@@ -250,6 +280,39 @@ def close_poll(poll_id: str, x_admin_token: str | None = Header(default=None)):
     return summary(db.get_poll(poll_id))
 
 
+@app.post("/api/polls/{poll_id}/pass")
+def issue_pass(poll_id: str, body: PassIn):
+    """Blind-signs a voting pass for a valid, unused invite code. The server never sees the pass itself."""
+    poll = db.get_poll(poll_id)
+    if not poll:
+        raise HTTPException(404, "poll not found")
+    if not poll.get("blind"):
+        raise HTTPException(400, "this poll does not use anonymous passes")
+    if poll["status"] != "open":
+        raise HTTPException(409, "poll is closed")
+    blinded_hex = body.blinded.lower()
+    if not HEX_RE.match(blinded_hex):
+        raise HTTPException(400, "blinded must be hex")
+    n, d = int(poll["pass_n"]), int(poll["pass_d"])
+    blinded = int(blinded_hex, 16)
+    if not (1 < blinded < n):
+        raise HTTPException(400, "blinded value out of range")
+    code_hash = hash_code(poll_id, body.code)
+    with code_lock(poll_id, code_hash):
+        code = db.get_code(poll_id, code_hash)
+        if not code:
+            raise HTTPException(403, "invalid invite code")
+        bh = hashlib.sha256(blinded_hex.encode()).hexdigest()
+        if code["pass_issued"]:
+            if code["blinded_hash"] == bh:  # same request repeated (e.g. lost response): same answer
+                return {"blind_signature": code["blind_sig"]}
+            raise HTTPException(409, "a pass was already issued for this code")
+        sig = format(blindsig.sign_blinded(blinded, d, n), "x")
+        if not db.mark_pass_issued(poll_id, code_hash, bh, sig):
+            raise HTTPException(409, "a pass was already issued for this code")
+    return {"blind_signature": sig}
+
+
 @app.post("/api/polls/{poll_id}/vote")
 def vote(poll_id: str, body: VoteIn):
     poll = db.get_poll(poll_id)
@@ -259,9 +322,20 @@ def vote(poll_id: str, body: VoteIn):
         raise HTTPException(409, "poll is closed")
     if body.option not in poll["options"]:
         raise HTTPException(400, "unknown option")
-    code_hash = hash_code(poll_id, body.code)
-    if not db.has_code(poll_id, code_hash):
-        raise HTTPException(403, "invalid voting code")
+    token = signature = None
+    if poll.get("blind"):
+        token, signature = (body.token or "").lower(), (body.signature or "").lower()
+        if not TOKEN_RE.match(token) or not HEX_RE.match(signature):
+            raise HTTPException(400, "this poll uses anonymous passes: send token and signature (get a pass first)")
+        if not blindsig.verify_pass(poll_id, token, int(signature, 16), int(poll["pass_n"]), poll["pass_e"]):
+            raise HTTPException(403, "invalid voting pass")
+        code_hash = blindsig.voter_key(poll_id, token)   # one counted vote per pass
+    else:
+        if not body.code:
+            raise HTTPException(400, "code is required")
+        code_hash = hash_code(poll_id, body.code)
+        if not db.has_code(poll_id, code_hash):
+            raise HTTPException(403, "invalid voting code")
 
     # Everything below runs under one lock per code, so parallel requests with the same code
     # cannot each create their own invoice.
@@ -285,7 +359,8 @@ def vote(poll_id: str, body: VoteIn):
         try:
             db.add_ballot({"invoice_id": inv["invoice_id"], "poll_id": poll_id, "code_hash": code_hash, "option": body.option,
                            "checkout_url": inv["checkout_url"], "price_zec": inv.get("price_zec"),
-                           "expires_at": inv.get("expires_at"), "salt": salt})
+                           "expires_at": inv.get("expires_at"), "salt": salt,
+                           "token": token, "signature": signature})
         except sqlite3.IntegrityError:
             raise HTTPException(409, "another vote with this code is already in progress")
     return {"invoice_id": inv["invoice_id"], "checkout_url": inv["checkout_url"], "price_zec": inv.get("price_zec"),
@@ -391,7 +466,7 @@ def create_vote_invoice(poll_id: str, payload: dict):
     if not isinstance(code, str) or not isinstance(option, str):
         raise HTTPException(400, "code and option must be strings")
     try:
-        body = VoteIn(code=code, option=option)
+        body = VoteIn(code=code or None, option=option, token=payload.get("token"), signature=payload.get("signature"))
     except ValueError:
         raise HTTPException(400, "code and option are required")
     return vote(poll_id, body)
@@ -430,12 +505,25 @@ def simulate_payment(invoice_id: str, x_admin_token: str | None = Header(default
 
 @app.get("/simulated-checkout/{invoice_id}", response_class=HTMLResponse)
 def simulated_checkout(invoice_id: str):
+    if payments.mode != "simulation":
+        raise HTTPException(404, "not available with a real payment processor")
+    safe_id = json.dumps(invoice_id)  # embedded as a JS string literal
     return HTMLResponse(
-        "<!doctype html><meta charset='utf-8'><title>SIMULATION</title>"
-        "<body style='font-family:sans-serif;padding:40px;background:#300;color:#fff'>"
-        "<h1>SIMULATION — no real Zcash payment</h1>"
-        "<p>The server runs without a CipherPay API key. Set CIPHERPAY_API_KEY to use real shielded payments.</p>"
-        "</body>")
+        "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>SIMULATION</title>"
+        "<body style='font-family:system-ui,sans-serif;padding:40px 20px;background:#2a0b0b;color:#fff;max-width:560px;margin:auto'>"
+        "<h1 style='color:#ff8a8a'>SIMULATION: no real Zcash payment</h1>"
+        "<p>The server runs without a CipherPay API key. In live mode this page is CipherPay's checkout and the vote is "
+        "paid from a shielded Zcash wallet.</p>"
+        "<p>To continue the demo, confirm a <b>fake</b> payment with the admin token:</p>"
+        "<input id='t' type='password' placeholder='admin token' style='padding:10px;width:100%;box-sizing:border-box;border-radius:8px;border:0'>"
+        "<button id='b' style='margin-top:10px;padding:12px 18px;border:0;border-radius:8px;background:#f4b728;font-weight:700;cursor:pointer'>"
+        "Simulate payment</button><p id='r'></p>"
+        "<script>document.getElementById('b').onclick=async()=>{"
+        "const r=await fetch('/api/dev/simulate-payment/'+encodeURIComponent(" + safe_id + "),"
+        "{method:'POST',headers:{'X-Admin-Token':document.getElementById('t').value}});"
+        "document.getElementById('r').textContent=r.ok?'Fake payment confirmed. Go back to the Dauys tab.':'Error: '+r.status;};"
+        "</script></body>")
 
 
 # ---------------------------------------------------------------- frontend

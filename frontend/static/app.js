@@ -8,6 +8,7 @@ let options = ["Meetup", "Workshop", "Hackathon prizes"];
 
 const I18N = {
   ru: {
+    pass_ok: "Анонимный пропуск получен: сервер подписал его вслепую и не знает, чей он",
     btn_close: "Закрыть опрос", turnout: "Явка", refs_open: "Идёт голосование: ссылки на платежи скрыты, чтобы платёжный сервис не видел выбор. Они опубликуются после закрытия.", refs_closed: "Опрос закрыт: протокол с платежами опубликован, его может проверить любой.", poll_closed: "Опрос закрыт",
     btn_example: "Заполнить примером", more_settings: "Переводы и ID опроса", btn_copy: "Скопировать все коды", btn_see_results: "Смотреть результаты →", btn_quick: "Проверить этот опрос",
     option_ph: "+ вариант и Enter", copied: "Коды скопированы", created: "Опрос создан! Нажмите на код, чтобы проголосовать", code_filled: "Код вставлен — выберите вариант", need_options: "Нужно минимум 2 варианта", pick_option: "Выберите вариант", token_needed: "Введите админ-токен",
@@ -26,7 +27,7 @@ const I18N = {
     results_title: "Результаты", verify_title: "Проверка",
     verify_hint: "Загрузите опубликованный протокол и пересчитайте голоса сами. Проверка «онлайн» дополнительно спрашивает платёжный сервис о каждой транзакции.",
     btn_load: "Загрузить протокол", btn_verify: "Пересчитать", btn_live: "Проверить платежи онлайн", details: "Детали",
-    footer: "Dauys · Zcash shielded payments via CipherPay · open-source hackathon prototype",
+    footer: "Dauys Club · Zcash shielded payments via CipherPay · open-source hackathon prototype",
     no_polls: "Пока нет опросов", votes: "голосов", of_voters: "из", participants: "участников", commitment: "Отпечаток списка кодов (SHA-256):",
     st_pending: "Ждём оплату…", st_detected: "Транзакция найдена, ждём подтверждения…", st_confirmed: "Голос засчитан",
     st_expired: "Счёт истёк. Проголосуйте ещё раз.", st_duplicate_rejected: "Этот код уже голосовал — голос не засчитан.",
@@ -34,6 +35,7 @@ const I18N = {
     net: "Сеть", sim: "СИМУЛЯЦИЯ", live: "LIVE", err_json: "Ошибка JSON: ", closed: "закрыт",
   },
   kz: {
+    pass_ok: "Анонимді рұқсат алынды: сервер оған соқыр қол қойды және оның кімдікі екенін білмейді",
     btn_close: "Сауалнаманы жабу", turnout: "Белсенділік", refs_open: "Дауыс беру жүріп жатыр: төлем сілтемелері жасырын, төлем сервисі таңдауды көрмейді. Жабылғаннан кейін жарияланады.", refs_closed: "Сауалнама жабық: төлемдері бар хаттама жарияланды, оны кез келген адам тексере алады.", poll_closed: "Сауалнама жабылды",
     btn_example: "Мысалмен толтыру", more_settings: "Аудармалар және ID", btn_copy: "Барлық кодтарды көшіру", btn_see_results: "Нәтижелерді көру →", btn_quick: "Осы сауалнаманы тексеру",
     option_ph: "+ нұсқа және Enter", copied: "Кодтар көшірілді", created: "Сауалнама құрылды! Дауыс беру үшін кодты басыңыз", code_filled: "Код қойылды — нұсқаны таңдаңыз", need_options: "Кемінде 2 нұсқа керек", pick_option: "Нұсқаны таңдаңыз", token_needed: "Әкімші токенін енгізіңіз",
@@ -52,7 +54,7 @@ const I18N = {
     results_title: "Нәтижелер", verify_title: "Тексеру",
     verify_hint: "Жарияланған хаттаманы жүктеп, дауыстарды өзіңіз қайта санаңыз. Онлайн тексеру әр транзакция туралы төлем сервисінен қосымша сұрайды.",
     btn_load: "Хаттаманы жүктеу", btn_verify: "Қайта санау", btn_live: "Төлемдерді онлайн тексеру", details: "Толығырақ",
-    footer: "Dauys · Zcash shielded payments via CipherPay · open-source hackathon prototype",
+    footer: "Dauys Club · Zcash shielded payments via CipherPay · open-source hackathon prototype",
     no_polls: "Әзірге сауалнама жоқ", votes: "дауыс", of_voters: "/", participants: "қатысушы", commitment: "Кодтар тізімінің ізі (SHA-256):",
     st_pending: "Төлем күтілуде…", st_detected: "Транзакция табылды, растау күтілуде…", st_confirmed: "Дауыс есептелді",
     st_expired: "Шоттың мерзімі өтті. Қайта дауыс беріңіз.", st_duplicate_rejected: "Бұл код бұрын дауыс берген — дауыс есептелмеді.",
@@ -60,6 +62,7 @@ const I18N = {
     net: "Желі", sim: "СИМУЛЯЦИЯ", live: "LIVE", err_json: "JSON қатесі: ", closed: "жабық",
   },
   en: {
+    pass_ok: "Anonymous pass received: the server signed it blindly and does not know whose it is",
     btn_close: "Close poll", turnout: "Turnout", refs_open: "Voting is open: payment references are hidden so the payment processor cannot see choices. They are published when the poll closes.", refs_closed: "Poll closed: the protocol with payment references is published and anyone can verify it.", poll_closed: "Poll closed",
     btn_example: "Fill with an example", more_settings: "Translations & poll ID", btn_copy: "Copy all codes", btn_see_results: "See results →", btn_quick: "Verify this poll",
     option_ph: "+ option, then Enter", copied: "Codes copied", created: "Poll created! Click a code to vote with it", code_filled: "Code filled in — pick an option", need_options: "Add at least 2 options", pick_option: "Pick an option", token_needed: "Enter the admin token",
@@ -78,7 +81,7 @@ const I18N = {
     results_title: "Results", verify_title: "Verify",
     verify_hint: "Load the published protocol and recount the votes yourself. The live check also asks the payment processor about every transaction.",
     btn_load: "Load protocol", btn_verify: "Recount", btn_live: "Check payments live", details: "Details",
-    footer: "Dauys · Zcash shielded payments via CipherPay · open-source hackathon prototype",
+    footer: "Dauys Club · Zcash shielded payments via CipherPay · open-source hackathon prototype",
     no_polls: "No polls yet", votes: "votes", of_voters: "of", participants: "members", commitment: "Voter-list fingerprint (SHA-256):",
     st_pending: "Waiting for payment…", st_detected: "Transaction seen, waiting for confirmation…", st_confirmed: "Vote counted",
     st_expired: "Invoice expired. Please vote again.", st_duplicate_rejected: "This code has already voted — not counted.",
@@ -295,6 +298,7 @@ $("createPollForm").addEventListener("submit", async (e) => {
     title_en: String(fd.get("title_en") || "").trim() || ru,
     options: [...options],
     voters: Number(fd.get("voters")),
+    blind: true,  // codes become invites; votes use anonymous blind-signed passes
   };
   try {
     const data = await api("/api/polls", {
@@ -434,14 +438,76 @@ function toast(msg, kind = "ok") {
   setTimeout(() => el.remove(), 3300);
 }
 
+// ---------- anonymous voting passes (blind RSA, see backend/blind.py) ----------
+const hexToBig = (h) => BigInt("0x" + h);
+const bigToHex = (x) => x.toString(16);
+function modPow(b, e, m) { let r = 1n; b %= m; while (e > 0n) { if (e & 1n) r = (r * b) % m; b = (b * b) % m; e >>= 1n; } return r; }
+function modInv(a, m) {
+  let [r0, r1, s0, s1] = [a % m, m, 1n, 0n];
+  while (r1 !== 0n) { const q = r0 / r1; [r0, r1] = [r1, r0 - q * r1]; [s0, s1] = [s1, s0 - q * s1]; }
+  if (r0 !== 1n) throw new Error("not invertible");
+  return ((s0 % m) + m) % m;
+}
+function randomHex(bytes) { const a = new Uint8Array(bytes); crypto.getRandomValues(a); return [...a].map((x) => x.toString(16).padStart(2, "0")).join(""); }
+function randomBelow(n) { const len = Math.ceil(n.toString(16).length / 2) + 8; return hexToBig(randomHex(len)) % n; }
+async function fdh(pollId, token, n) {
+  const msg = new TextEncoder().encode(`dauys:pass:v1:${pollId}:${token}`);
+  const k = Math.ceil(n.toString(2).length / 8) + 16;
+  const out = [];
+  for (let i = 0; out.length < k; i++) {
+    const buf = new Uint8Array(4 + msg.length);
+    new DataView(buf.buffer).setUint32(0, i);
+    buf.set(msg, 4);
+    out.push(...new Uint8Array(await crypto.subtle.digest("SHA-256", buf)));
+  }
+  return hexToBig(out.slice(0, k).map((x) => x.toString(16).padStart(2, "0")).join("")) % n;
+}
+const normCode = (c) => c.toUpperCase().replace(/[^A-Z0-9]/g, "");
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+async function getPass(poll, code) {
+  if (!crypto?.subtle) throw new Error("This browser cannot create anonymous passes (needs https or localhost).");
+  const key = `dauys_pass:${poll.id}:${normCode(code)}`;
+  const saved = store.get(key);
+  if (saved?.signature) return saved;                 // pass already made in this browser
+  const n = hexToBig(poll.pass_key.n), e = BigInt(poll.pass_key.e);
+  let st = saved;
+  if (!st?.blinded) {
+    const token = randomHex(32);
+    const m = await fdh(poll.id, token, n);
+    let r; do { r = randomBelow(n); } while (r < 2n);
+    st = { token, r: bigToHex(r), blinded: bigToHex((m * modPow(r, e, n)) % n) };
+    store.set(key, st);                               // saved before sending: a lost reply can be retried
+  }
+  const res = await api(`/api/polls/${encodeURIComponent(poll.id)}/pass`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code, blinded: st.blinded }),
+  });
+  const s = (hexToBig(res.blind_signature) * modInv(hexToBig(st.r), n)) % n;
+  if (modPow(s, e, n) !== await fdh(poll.id, st.token, n)) throw new Error("server returned an invalid pass");
+  const pass = { token: st.token, signature: bigToHex(s) };
+  store.set(key, pass);                               // r and the blinded value are no longer needed
+  toast(t("pass_ok"), "ok");
+  return pass;
+}
+
 $("castVoteBtn").addEventListener("click", async () => {
   const pollId = $("votePollSelect").value;
+  const poll = pollsCache.find((p) => p.id === pollId);
   $("voteOutput").textContent = "";
   if (!pickedOption) { toast(t("pick_option"), "fail"); $("optionCards").classList.add("shake"); setTimeout(() => $("optionCards").classList.remove("shake"), 500); return; }
+  const code = $("voteCode").value.trim();
   try {
+    let body = { code, option: $("voteOptionSelect").value };
+    if (poll?.blind) {
+      const pass = await getPass(poll, code);
+      body = { token: pass.token, signature: pass.signature, option: body.option };  // the invite code is NOT sent
+    }
     const data = await api(`/api/polls/${encodeURIComponent(pollId)}/vote`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: $("voteCode").value.trim(), option: $("voteOptionSelect").value }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
     $("payBox").hidden = false;
     delete $("voteStatus").dataset.party;
