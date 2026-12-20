@@ -5,7 +5,8 @@ here or in their own code. They use only public data:
   1. the voter-list commitment matches the published code hashes;
   2. every counted ballot uses a code hash from that list;
   3. no code hash is counted twice (one person = one vote);
-  4. every counted ballot names a valid option and has a payment reference (txid);
+  4. every counted ballot names a valid option and has a payment reference (txid) -- payment references
+     are withheld while the poll is open and published when it closes;
   5. the published tally equals a recount of the counted ballots.
 Limits of the offline check: it proves the protocol is internally consistent. To detect a server that
 rewrote ballots and recomputed everything, compare with data the server does not control:
@@ -48,7 +49,9 @@ def verify_protocol(protocol: dict) -> dict:
     duplicates = sorted(h for h, n in counts.items() if n > 1)
 
     invalid_options = sorted({str(b.get("option")) for b in ballots if b.get("option") not in options})
-    missing_payment = sorted(b.get("invoice_id", "?") for b in ballots if not b.get("txid"))
+    # While a poll is open the server withholds payment references (see protocol "payment_refs").
+    refs_hidden = protocol.get("payment_refs") == "hidden_until_close"
+    missing_payment = [] if refs_hidden else sorted(b.get("invoice_id", "?") for b in ballots if not b.get("txid"))
 
     recomputed_tally = recount(ballots, options)
     tally_match = {k: int(v) for k, v in claimed_tally.items()} == recomputed_tally
@@ -79,6 +82,7 @@ def verify_protocol(protocol: dict) -> dict:
         "duplicates": duplicates,
         "invalid_options": invalid_options,
         "missing_payment": missing_payment,
+        "payment_refs_hidden": refs_hidden,
         "tally_match": tally_match,
         "recomputed_tally": recomputed_tally,
         "counted_ballots": len(ballots),

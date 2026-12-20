@@ -7,79 +7,132 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><div class="grid"></div></div>
+
   <header class="topbar">
-    <div class="brand"><span class="brand-symbol">Ⓩ</span><div><div>Dauys <span class="badge" id="modeBadge">…</span></div><small data-i18n="tagline">1 человек = 1 голос · тайно · проверяемо · built on Zcash</small></div></div>
+    <div class="brand">
+      <span class="logo">Ⓩ</span>
+      <div class="brand-text"><b>Dauys</b><small data-i18n="tagline">1 человек = 1 голос · тайно · проверяемо · built on Zcash</small></div>
+    </div>
     <nav class="tabs" id="navTabs">
-      <button data-route="create" class="tab active"><span class="tab-icon">▢</span><span><b data-i18n="nav_create">Создать опрос</b><small>Create</small></span></button>
-      <button data-route="vote" class="tab"><span class="tab-icon">♧</span><span><b data-i18n="nav_vote">Голосовать</b><small>Vote</small></span></button>
-      <button data-route="results" class="tab"><span class="tab-icon">▥</span><span><b data-i18n="nav_results">Результаты</b><small>Results</small></span></button>
-      <button data-route="verify" class="tab"><span class="tab-icon">◉</span><span><b data-i18n="nav_verify">Проверка</b><small>Verify</small></span></button>
+      <button data-route="create" class="tab active"><span class="num">1</span><span data-i18n="nav_create">Создать опрос</span></button>
+      <button data-route="vote" class="tab"><span class="num">2</span><span data-i18n="nav_vote">Голосовать</span></button>
+      <button data-route="results" class="tab"><span class="num">3</span><span data-i18n="nav_results">Результаты</span></button>
+      <button data-route="verify" class="tab"><span class="num">4</span><span data-i18n="nav_verify">Проверка</span></button>
     </nav>
     <div class="topbar-right">
+      <span class="badge mode" id="modeBadge"><i class="dot"></i>…</span>
+      <span class="badge net" id="networkBadge">…</span>
       <button id="langToggle" class="lang-toggle" title="Language">RU</button>
-      <span class="network-badge" id="networkBadge">…</span>
     </div>
   </header>
 
   <main class="container">
-    <div class="intro"><h1 data-i18n="intro_title">Тайное голосование для Zcash-сообществ</h1><p data-i18n="intro_text">Каждый участник получает одноразовый код. Голос — это приватная (shielded) транзакция Zcash. Никто не видит, кто как голосовал, а итог может пересчитать любой.</p></div>
-    <div id="simWarning" class="verdict fail" hidden data-i18n="sim_warning">РЕЖИМ СИМУЛЯЦИИ: на сервере нет ключа CipherPay, реальных платежей нет.</div>
+    <section class="hero">
+      <div class="hero-copy">
+        <span class="eyebrow">Zcash Build Weekend · Governance</span>
+        <h1 data-i18n="intro_title">Тайное голосование для Zcash-сообществ</h1>
+        <p data-i18n="intro_text">Каждый участник получает одноразовый код. Голос — это приватная (shielded) транзакция Zcash. Никто не видит, кто как голосовал, а итог может пересчитать любой.</p>
+        <div class="pills">
+          <span class="pill"><b><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2.5"/></svg></b><span data-i18n="p_private">Тайно</span></span>
+          <span class="pill"><b><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5a2 2 0 0 0 2-2h12a2 2 0 0 0 2 2v7a2 2 0 0 0-2 2H6a2 2 0 0 0-2-2z"/><path d="M11 10l1.5-1v6.5"/></svg></b><span data-i18n="p_one">1 код = 1 голос</span></span>
+          <span class="pill"><b><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5.5c0 4.3-3 7.8-7 9.5-4-1.7-7-5.2-7-9.5V6z"/><path d="M8.8 12.2l2.2 2.2 4.2-4.4"/></svg></b><span data-i18n="p_verify">Проверяемо</span></span>
+        </div>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="ballot">
+          <div class="ballot-slot"></div>
+          <div class="ballot-card"><span>Ⓩ</span></div>
+          <div class="ballot-box"><span>DAUYS</span></div>
+        </div>
+      </div>
+    </section>
+
+    <div id="simWarning" class="sim-banner" hidden><b class="warn-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.2v.3"/></svg></b><span data-i18n="sim_warning">РЕЖИМ СИМУЛЯЦИИ: на сервере нет ключа CipherPay, реальных платежей нет.</span></div>
 
     <div class="dashboard">
       <section id="page-create" class="page card">
-        <h2 data-i18n="create_title">1. Создать опрос</h2>
+        <h2><span class="step-num">1</span><span data-i18n="create_title">Создать опрос</span></h2>
         <form id="createPollForm" class="fields">
-          <label><span data-i18n="f_admin">Админ-токен</span> <input name="admin" type="password" autocomplete="off" required /></label>
-          <label><span data-i18n="f_id">ID опроса</span> <input name="id" placeholder="ASTANA-01" required /></label>
-          <label><span data-i18n="f_title_ru">Вопрос (RU)</span> <input name="title_ru" placeholder="На что потратить фонд клуба?" required /></label>
-          <label><span data-i18n="f_title_kz">Вопрос (KZ)</span> <input name="title_kz" placeholder="Клуб қорын неге жұмсаймыз?" required /></label>
-          <label><span data-i18n="f_title_en">Вопрос (EN)</span> <input name="title_en" placeholder="How should we spend the club fund?" /></label>
-          <label><span data-i18n="f_options">Варианты (через запятую)</span> <input name="options" value="Meetup, Workshop, Hackathon prizes" required /></label>
-          <label><span data-i18n="f_voters">Число участников</span> <input name="voters" type="number" min="1" max="1000" value="10" required /></label>
-          <button type="submit" class="btn-primary" data-i18n="btn_create">＋ Создать опрос</button>
+          <button type="button" id="fillExampleBtn" class="btn-ghost"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4c.7 4.3 2.7 6.3 7 7-4.3.7-6.3 2.7-7 7-.7-4.3-2.7-6.3-7-7 4.3-.7 6.3-2.7 7-7z"/><path d="M19 3v3.5M17.25 4.75h3.5"/></svg><span data-i18n="btn_example">Заполнить примером</span></button>
+          <label><span data-i18n="f_title_ru">Вопрос</span><input name="title_ru" placeholder="На что потратить фонд клуба?" required /></label>
+          <div class="field">
+            <span class="field-label" data-i18n="f_options">Варианты ответа</span>
+            <div class="chips" id="optionChips"></div>
+            <div class="chip-add"><input id="optionInput" placeholder="+ вариант и Enter" autocomplete="off" /><button type="button" id="optionAddBtn" class="btn-secondary" title="add"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
+            <input type="hidden" name="options" />
+          </div>
+          <div class="field">
+            <span class="field-label" data-i18n="f_voters">Число участников</span>
+            <div class="stepper"><button type="button" data-step="-1">−</button><input name="voters" type="number" min="1" max="1000" value="5" required /><button type="button" data-step="1">+</button></div>
+          </div>
+          <details class="more">
+            <summary data-i18n="more_settings">Переводы и ID опроса</summary>
+            <label><span data-i18n="f_title_kz">Вопрос (KZ)</span><input name="title_kz" placeholder="Клуб қорын неге жұмсаймыз?" /></label>
+            <label><span data-i18n="f_title_en">Вопрос (EN)</span><input name="title_en" placeholder="How should we spend the club fund?" /></label>
+            <label><span data-i18n="f_id">ID опроса</span><input name="id" placeholder="auto" /></label>
+          </details>
+          <label><span data-i18n="f_admin">Админ-токен</span><input name="admin" type="password" autocomplete="off" required /></label>
+          <button type="submit" class="btn-primary"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="btn_create">Создать опрос</span></button>
         </form>
-        <div id="codesBox" hidden>
-          <p class="hint" data-i18n="codes_hint">Коды показываются ОДИН раз. Распечатайте и раздайте случайно. На сервере хранятся только хэши.</p>
-          <pre id="codesList" class="output"></pre>
+        <div id="codesBox" class="codes" hidden>
+          <p class="hint" data-i18n="codes_hint">Коды показываются ОДИН раз. Нажмите на код, чтобы сразу проголосовать им.</p>
+          <div id="codesList" class="code-chips"></div>
+          <button type="button" id="copyCodesBtn" class="btn-secondary small" data-i18n="btn_copy">Скопировать все коды</button>
         </div>
         <pre id="createOutput" class="output"></pre>
       </section>
 
-      <section id="page-vote" class="page card">
-        <h2 data-i18n="vote_title">2. Голосовать</h2>
+      <section id="page-vote" class="page card vote-card">
+        <h2><span class="step-num">2</span><span data-i18n="vote_title">Голосовать</span></h2>
+        <ol class="progress" id="voteProgress">
+          <li class="active" data-step="code"><i>1</i><span data-i18n="s_code">Код</span></li>
+          <li data-step="pay"><i>2</i><span data-i18n="s_pay">Оплата</span></li>
+          <li data-step="done"><i>3</i><span data-i18n="s_done">Засчитан</span></li>
+        </ol>
         <div class="fields">
-          <label><span data-i18n="f_poll">Опрос</span> <select id="votePollSelect"></select></label>
-          <label><span data-i18n="f_code">Ваш код</span> <input id="voteCode" placeholder="XXXX-XXXX-XXXX" autocomplete="off" /></label>
-          <label><span data-i18n="f_option">Вариант</span> <select id="voteOptionSelect"></select></label>
+          <label><span data-i18n="f_poll">Опрос</span><select id="votePollSelect"></select></label>
+          <label><span data-i18n="f_code">Ваш код</span><input id="voteCode" class="code-input" placeholder="XXXX-XXXX-XXXX" autocomplete="off" /></label>
+          <div class="field"><span class="field-label" data-i18n="f_option">Вариант</span><div id="optionCards" class="option-cards"></div><select id="voteOptionSelect" class="visually-hidden" tabindex="-1" aria-hidden="true"></select></div>
           <button id="castVoteBtn" class="btn-primary" data-i18n="btn_vote">Перейти к оплате голоса</button>
         </div>
-        <div id="payBox" hidden>
+        <div id="payBox" class="paybox" hidden>
           <p class="hint" data-i18n="pay_hint">Оплатите голос из любого shielded-кошелька Zcash. Голос засчитается автоматически после подтверждения в сети.</p>
-          <a id="payLink" class="btn-primary" target="_blank" rel="noopener" data-i18n="pay_open">Открыть страницу оплаты</a>
+          <a id="payLink" class="btn-pay" target="_blank" rel="noopener" data-i18n="pay_open">Открыть страницу оплаты</a>
           <div id="voteStatus" class="verdict"></div>
+          <button type="button" id="seeResultsBtn" class="btn-secondary" hidden data-i18n="btn_see_results">Смотреть результаты →</button>
         </div>
         <pre id="voteOutput" class="output"></pre>
+        <div class="confetti" id="confetti" aria-hidden="true"></div>
       </section>
 
       <section id="page-results" class="page card">
-        <h2 data-i18n="results_title">3. Результаты</h2>
-        <label class="poll-select-label"><span data-i18n="f_poll">Опрос</span> <select id="resultsPollSelect"></select></label>
+        <h2><span class="step-num">3</span><span data-i18n="results_title">Результаты</span></h2>
+        <label class="poll-select-label"><span data-i18n="f_poll">Опрос</span><select id="resultsPollSelect"></select></label>
         <div id="resultsSummary" class="summary"></div>
+        <div class="results-foot">
+          <p id="refsNote" class="refs-note"></p>
+          <button type="button" id="closePollBtn" class="btn-secondary small" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2.5"/></svg><span data-i18n="btn_close">Закрыть опрос</span></button>
+        </div>
       </section>
 
       <section id="page-verify" class="page card verify-card">
-        <h2 data-i18n="verify_title">4. Проверка</h2>
+        <h2><span class="step-num">4</span><span data-i18n="verify_title">Проверка</span></h2>
         <p class="hint" data-i18n="verify_hint">Загрузите опубликованный протокол и пересчитайте голоса сами. Проверка «онлайн» дополнительно спрашивает платёжный сервис о каждой транзакции.</p>
-        <button id="loadProtocolBtn" class="btn-secondary" data-i18n="btn_load">Загрузить протокол</button>
-        <textarea id="verifyPayload" rows="4"></textarea>
-        <button id="runVerifyBtn" class="btn-primary" data-i18n="btn_verify">Пересчитать</button>
-        <button id="runLiveBtn" class="btn-secondary" data-i18n="btn_live">Проверить платежи онлайн</button>
+        <textarea id="verifyPayload" rows="4" placeholder="{ protocol JSON }"></textarea>
+        <div class="btn-row">
+          <button id="quickVerifyBtn" class="btn-primary"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/></svg><span data-i18n="btn_quick">Проверить этот опрос</span></button>
+          <button id="loadProtocolBtn" class="btn-secondary" data-i18n="btn_load">Загрузить протокол</button>
+          <button id="runVerifyBtn" class="btn-secondary" data-i18n="btn_verify">Пересчитать</button>
+          <button id="runLiveBtn" class="btn-secondary" data-i18n="btn_live">Проверить платежи онлайн</button>
+        </div>
         <div id="verifyVerdict" class="verdict"></div>
         <details><summary data-i18n="details">Детали</summary><pre id="verifyOutput" class="output"></pre></details>
       </section>
     </div>
   </main>
   <footer class="footer" data-i18n="footer">Dauys · Zcash shielded payments via CipherPay · open-source hackathon prototype</footer>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
   <script src="/static/app.js"></script>
 </body>
 </html>

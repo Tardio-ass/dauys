@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS ballots (
     price_zec     TEXT,
     expires_at    TEXT,
     txid          TEXT,
+    salt          TEXT,                  -- random; the invoice label carries only H(poll, option, salt)
     created_at    TEXT NOT NULL,
     confirmed_at  TEXT
 );
@@ -51,6 +52,9 @@ class DB:
         self.lock = threading.Lock()
         with self.lock:
             self.conn.executescript(SCHEMA)
+            cols = {r[1] for r in self.conn.execute("PRAGMA table_info(ballots)")}
+            if "salt" not in cols:  # databases created before the salted labels
+                self.conn.execute("ALTER TABLE ballots ADD COLUMN salt TEXT")
             self.conn.commit()
 
     def execute(self, sql: str, params: tuple = ()):
@@ -106,10 +110,10 @@ class DB:
     # --- ballots ---
     def add_ballot(self, b: dict) -> None:
         self.execute(
-            "INSERT INTO ballots (invoice_id, poll_id, code_hash, option, status, checkout_url, price_zec, expires_at, created_at) "
-            "VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?)",
+            "INSERT INTO ballots (invoice_id, poll_id, code_hash, option, status, checkout_url, price_zec, expires_at, salt, created_at) "
+            "VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)",
             (b["invoice_id"], b["poll_id"], b["code_hash"], b["option"], b["checkout_url"],
-             None if b.get("price_zec") is None else str(b["price_zec"]), b.get("expires_at"), now()),
+             None if b.get("price_zec") is None else str(b["price_zec"]), b.get("expires_at"), b.get("salt"), now()),
         )
 
     def get_ballot(self, invoice_id: str) -> dict | None:
