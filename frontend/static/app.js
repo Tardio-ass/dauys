@@ -8,6 +8,7 @@ let options = ["Meetup", "Workshop", "Hackathon prizes"];
 
 const I18N = {
   ru: {
+    btn_close: "Закрыть опрос", turnout: "Явка", refs_open: "Идёт голосование: ссылки на платежи скрыты, чтобы платёжный сервис не видел выбор. Они опубликуются после закрытия.", refs_closed: "Опрос закрыт: протокол с платежами опубликован, его может проверить любой.", poll_closed: "Опрос закрыт",
     btn_example: "Заполнить примером", more_settings: "Переводы и ID опроса", btn_copy: "Скопировать все коды", btn_see_results: "Смотреть результаты →", btn_quick: "Проверить этот опрос",
     option_ph: "+ вариант и Enter", copied: "Коды скопированы", created: "Опрос создан! Нажмите на код, чтобы проголосовать", code_filled: "Код вставлен — выберите вариант", need_options: "Нужно минимум 2 варианта", pick_option: "Выберите вариант", token_needed: "Введите админ-токен",
     p_private: "Тайно", p_one: "1 код = 1 голос", p_verify: "Проверяемо", s_code: "Код", s_pay: "Оплата", s_done: "Засчитан",
@@ -33,6 +34,7 @@ const I18N = {
     net: "Сеть", sim: "СИМУЛЯЦИЯ", live: "LIVE", err_json: "Ошибка JSON: ", closed: "закрыт",
   },
   kz: {
+    btn_close: "Сауалнаманы жабу", turnout: "Белсенділік", refs_open: "Дауыс беру жүріп жатыр: төлем сілтемелері жасырын, төлем сервисі таңдауды көрмейді. Жабылғаннан кейін жарияланады.", refs_closed: "Сауалнама жабық: төлемдері бар хаттама жарияланды, оны кез келген адам тексере алады.", poll_closed: "Сауалнама жабылды",
     btn_example: "Мысалмен толтыру", more_settings: "Аудармалар және ID", btn_copy: "Барлық кодтарды көшіру", btn_see_results: "Нәтижелерді көру →", btn_quick: "Осы сауалнаманы тексеру",
     option_ph: "+ нұсқа және Enter", copied: "Кодтар көшірілді", created: "Сауалнама құрылды! Дауыс беру үшін кодты басыңыз", code_filled: "Код қойылды — нұсқаны таңдаңыз", need_options: "Кемінде 2 нұсқа керек", pick_option: "Нұсқаны таңдаңыз", token_needed: "Әкімші токенін енгізіңіз",
     p_private: "Құпия", p_one: "1 код = 1 дауыс", p_verify: "Тексеріледі", s_code: "Код", s_pay: "Төлем", s_done: "Есептелді",
@@ -58,6 +60,7 @@ const I18N = {
     net: "Желі", sim: "СИМУЛЯЦИЯ", live: "LIVE", err_json: "JSON қатесі: ", closed: "жабық",
   },
   en: {
+    btn_close: "Close poll", turnout: "Turnout", refs_open: "Voting is open: payment references are hidden so the payment processor cannot see choices. They are published when the poll closes.", refs_closed: "Poll closed: the protocol with payment references is published and anyone can verify it.", poll_closed: "Poll closed",
     btn_example: "Fill with an example", more_settings: "Translations & poll ID", btn_copy: "Copy all codes", btn_see_results: "See results →", btn_quick: "Verify this poll",
     option_ph: "+ option, then Enter", copied: "Codes copied", created: "Poll created! Click a code to vote with it", code_filled: "Code filled in — pick an option", need_options: "Add at least 2 options", pick_option: "Pick an option", token_needed: "Enter the admin token",
     p_private: "Private", p_one: "1 code = 1 vote", p_verify: "Verifiable", s_code: "Code", s_pay: "Payment", s_done: "Counted",
@@ -177,7 +180,8 @@ let lastResultsKey = "";
 function renderResults() {
   const poll = currentPoll("resultsPollSelect");
   const box = $("resultsSummary");
-  const key = JSON.stringify([lang, poll?.id, poll?.votes, poll?.tally]);
+  const key = JSON.stringify([lang, poll?.id, poll?.votes, poll?.tally, poll?.status]);
+  renderResultsFoot(poll);
   if (key === lastResultsKey && box.childElementCount) return;
   lastResultsKey = key;
   box.replaceChildren();
@@ -186,6 +190,14 @@ function renderResults() {
   header.className = "summary-header";
   header.textContent = `${pollTitle(poll)} · ${poll.votes} ${t("votes")} ${t("of_voters")} ${poll.voters} ${t("participants")}`;
   box.append(header);
+  const turnoutPct = poll.voters ? Math.round((100 * poll.votes) / poll.voters) : 0;
+  const turnout = document.createElement("div");
+  turnout.className = "turnout";
+  const tl = document.createElement("span"); tl.textContent = `${t("turnout")}: ${poll.votes} / ${poll.voters} · ${turnoutPct}%`;
+  const ring = document.createElement("div"); ring.className = "turnout-track";
+  const fillT = document.createElement("div"); fillT.className = "turnout-fill";
+  ring.append(fillT); turnout.append(tl, ring); box.append(turnout);
+  requestAnimationFrame(() => requestAnimationFrame(() => { fillT.style.width = `${turnoutPct}%`; }));
   const max = Math.max(1, ...poll.options.map((o) => poll.tally[o] || 0));
   poll.options.forEach((name, i) => {
     const n = poll.tally[name] || 0;
@@ -388,6 +400,28 @@ $("seeResultsBtn").addEventListener("click", () => {
   $("resultsPollSelect").value = $("votePollSelect").value;
   renderResults();
   setRoute("results");
+});
+
+function renderResultsFoot(poll) {
+  const note = $("refsNote"), btn = $("closePollBtn");
+  if (!note || !btn) return;
+  if (!poll) { note.textContent = ""; btn.hidden = true; return; }
+  const open = poll.status === "open";
+  note.textContent = open ? t("refs_open") : t("refs_closed");
+  note.className = `refs-note ${open ? "is-open" : "is-closed"}`;
+  btn.hidden = !open;
+}
+
+$("closePollBtn").addEventListener("click", async () => {
+  const poll = currentPoll("resultsPollSelect");
+  const admin = $("createPollForm").admin.value;
+  if (!poll) return;
+  if (!admin) { toast(t("token_needed"), "fail"); setRoute("create"); $("createPollForm").admin.focus(); return; }
+  try {
+    await api(`/api/polls/${encodeURIComponent(poll.id)}/close`, { method: "POST", headers: { "X-Admin-Token": admin } });
+    toast(t("poll_closed"), "ok");
+    await fetchPolls();
+  } catch (err) { toast(err.message, "fail"); }
 });
 
 function toast(msg, kind = "ok") {

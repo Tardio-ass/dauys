@@ -3,10 +3,12 @@
 Run:  uvicorn backend.main:app --reload
 """
 import asyncio
+import hashlib
 import hmac
 import json
 import logging
 import re
+import secrets
 import sqlite3
 import threading
 from contextlib import asynccontextmanager
@@ -29,9 +31,20 @@ MAX_VOTERS = 1000
 FINAL_STATUSES = ("confirmed", "duplicate_rejected", "late_rejected")
 
 
-def invoice_label(poll_id: str, option: str) -> str:
-    """Text stored on the CipherPay invoice. Used later to check that the counted option was not altered."""
-    return f"Dauys {poll_id} - option: {option}"
+def ballot_digest(poll_id: str, option: str, salt: str) -> str:
+    return hashlib.sha256(f"dauys:ballot:v1:{poll_id}:{option}:{salt}".encode()).hexdigest()
+
+
+def invoice_label(poll_id: str, option: str, salt: str | None = None) -> str:
+    """Text stored on the CipherPay invoice.
+
+    It carries only a salted hash of the option, so the payment processor cannot read the choice while
+    voting is open. The salt is published in the protocol, so anyone can later recompute the hash and
+    check that the counted option is the one fixed when the invoice was created.
+    Ballots created before salted labels (salt is None) used the plain option."""
+    if salt is None:
+        return f"Dauys {poll_id} - option: {option}"
+    return f"Dauys {poll_id} - ballot {ballot_digest(poll_id, option, salt)[:24]}"
 
 
 def make_payments():
@@ -130,14 +143,22 @@ def require_admin(token: str | None) -> None:
         raise HTTPException(401, "admin token required")
 
 
-def public_ballot(b: dict) -> dict:
-    # No plain codes exist anywhere on the server. Only the code hash, the choice and the payment reference.
+def public_ballot(b: dict, reveal_payment_refs: bool) -> dict:
+    # No plain codes exist anywhere on the server. Only the code hash, the choice and (after closing) the payment reference.
+    if not reveal_payment_refs:
+        # While voting is open, publishing invoice id / txid / time next to the option would let the payment
+        # processor (which knows its own invoices) read every choice. They are published when the poll closes.
+        return {"code_hash": b["code_hash"], "option": b["option"], "status": b["status"]}
     return {"code_hash": b["code_hash"], "option": b["option"], "invoice_id": b["invoice_id"],
-            "txid": b["txid"], "status": b["status"], "confirmed_at": b["confirmed_at"]}
+            "txid": b["txid"], "status": b["status"], "confirmed_at": b["confirmed_at"], "salt": b.get("salt")}
 
 
-def protocol(poll: dict) -> dict:
+def protocol(poll: dict, reveal_payment_refs: bool | None = None) -> dict:
+    if reveal_payment_refs is None:
+        reveal_payment_refs = poll["status"] != "open"
     counted = db.ballots_for_poll(poll["id"], "confirmed")
+    if not reveal_payment_refs:
+        counted = sorted(counted, key=lambda b: b["code_hash"])  # no ordering by time either
     code_hashes = db.code_hashes(poll["id"])
     return {
         "format": "dauys-protocol/v1",
@@ -147,9 +168,10 @@ def protocol(poll: dict) -> dict:
         "status": poll["status"],
         "network": settings.network_label,
         "mode": payments.mode,
+        "payment_refs": "published" if reveal_payment_refs else "hidden_until_close",
         "code_hashes": code_hashes,
         "commitment": poll["commitment"],
-        "ballots": [public_ballot(b) for b in counted],
+        "ballots": [public_ballot(b, reveal_payment_refs) for b in counted],
         "tally": recount(counted, poll["options"]),
         "generated_at": now(),
     }
@@ -255,14 +277,15 @@ def vote(poll_id: str, body: VoteIn):
                             "expires_at": b["expires_at"], "status": "pending", "mode": payments.mode, "resumed": True}
                 raise HTTPException(409, "a payment for another option is still open for this code; wait until it expires")
 
+        salt = secrets.token_hex(16)
         try:
-            inv = payments.create_invoice(invoice_label(poll_id, body.option), settings.vote_price_eur)
+            inv = payments.create_invoice(invoice_label(poll_id, body.option, salt), settings.vote_price_eur)
         except CipherPayError as e:
             raise HTTPException(502, str(e))
         try:
             db.add_ballot({"invoice_id": inv["invoice_id"], "poll_id": poll_id, "code_hash": code_hash, "option": body.option,
                            "checkout_url": inv["checkout_url"], "price_zec": inv.get("price_zec"),
-                           "expires_at": inv.get("expires_at")})
+                           "expires_at": inv.get("expires_at"), "salt": salt})
         except sqlite3.IntegrityError:
             raise HTTPException(409, "another vote with this code is already in progress")
     return {"invoice_id": inv["invoice_id"], "checkout_url": inv["checkout_url"], "price_zec": inv.get("price_zec"),
@@ -300,15 +323,16 @@ def verify_live(poll_id: str):
     poll = db.get_poll(poll_id)
     if not poll:
         raise HTTPException(404, "poll not found")
-    proto = protocol(poll)
+    proto = protocol(poll, reveal_payment_refs=True)
     offline = verify_protocol(proto)
+    is_open = poll["status"] == "open"
     checks = []
     for b in proto["ballots"]:
         try:
             st = payments.get_status(b["invoice_id"])
             paid = st["status"] == "confirmed" and bool(st.get("txid")) and st["txid"] == b["txid"]
             label = payments.get_invoice_label(b["invoice_id"])
-            option_ok = None if label is None else label == invoice_label(poll_id, b["option"])
+            option_ok = None if label is None else label == invoice_label(poll_id, b["option"], b.get("salt"))
             checks.append({"invoice_id": b["invoice_id"], "txid": b["txid"], "paid": paid,
                            "option_matches_invoice": option_ok, "remote_status": st.get("raw_status")})
         except CipherPayError as e:
@@ -319,8 +343,11 @@ def verify_live(poll_id: str):
         offline = {**offline, "valid": False,
                    "reason": "; ".join(filter(None, [offline["reason"], "counted option differs from the paid invoice"]))}
     offline["all_options_match_invoices"] = options_ok
+    if is_open:  # do not leak invoice ids / txids next to options before the poll closes
+        checks = [{"paid": c["paid"], "option_matches_invoice": c.get("option_matches_invoice")} for c in checks]
     return {**offline, "valid": offline["valid"] and all_paid, "payments_checked": len(checks),
-            "all_payments_confirmed": all_paid, "payment_checks": checks, "mode": payments.mode}
+            "all_payments_confirmed": all_paid, "payment_checks": checks, "mode": payments.mode,
+            "payment_refs": "hidden_until_close" if is_open else "published"}
 
 
 @app.post("/api/cipherpay/webhook")
