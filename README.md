@@ -117,7 +117,7 @@ The real mainnet flow is shown in the demo video.
 **One command**
 
 - Windows: `powershell -ExecutionPolicy Bypass -File run.ps1`
-- macOS / Linux: `./run.sh`
+- macOS / Linux / GitHub Codespaces: `bash run.sh`
 
 The script creates `.venv`, installs dependencies, creates `.env` with a fresh admin token (printed once) and starts the
 server at http://127.0.0.1:8000.
@@ -215,8 +215,7 @@ We are explicit about what this prototype does **not** solve:
 |---|---|
 | Alikhan Muratov | Full-stack, Zcash / CipherPay integration, mainnet testing |
 | Dias Syzdykov | Frontend |
-| Erlan | Backend |
-| Akzhol | Backend |
+| Akzhol Erlan | Backend, demo video |
 
 ## Existing work, third-party components and AI assistance
 
