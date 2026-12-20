@@ -391,3 +391,8 @@ input.flash { animation: flash .7s; }
 .refs-note.is-closed { border-left-color: var(--mint); }
 #closePollBtn { justify-self: start; display: inline-flex; align-items: center; gap: 8px; margin-top: 0; }
 #closePollBtn:hover { border-color: var(--zec); color: var(--zec); }
+
+/* own logo (D + check) */
+img.logo { display: block; background: none; padding: 0; object-fit: contain; }
+.ballot-card img { width: 100%; height: 100%; border-radius: 12px; }
+.ballot-card { background: none; padding: 0; }
