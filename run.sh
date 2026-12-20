@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command local start (macOS / Linux): ./run.sh
+# One-command local start (macOS / Linux / Codespaces): bash run.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 PY=${PYTHON:-python3}
